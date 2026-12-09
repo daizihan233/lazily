@@ -20,7 +20,7 @@ env:
   OSS_ENDPOINT: ${{ vars.LAZILY_OSS_ENDPOINT || 'https://cn-nb1.rains3.com' }}
   OSS_BUCKET: ${{ vars.LAZILY_OSS_BUCKET || 'kuohu-objects' }}
   OSS_PREFIX: ${{ vars.LAZILY_OSS_PREFIX || 'lazily' }}
-  # 必须和 UpdateManifest.DefaultBaseUrl 一致，否则客户端读不到 latest.json。
+  # 发布根；UpdateManifest.DefaultBaseUrl 必须是它 + /latest，否则客户端读不到 latest.json。
   PUBLIC_BASE: ${{ vars.LAZILY_PUBLIC_BASE || 'https://static.khbit.cn/lazily' }}
   AWS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY }}
   AWS_SECRET_ACCESS_KEY: ${{ secrets.OSS_SECRET_KEY }}

@@ -13,7 +13,10 @@ namespace Lively.Common.Helpers
     public static class UpdateManifest
     {
         // ponytail: single hardcoded host; make it configurable if a second channel is ever needed.
-        public const string DefaultBaseUrl = "https://static.khbit.cn/lazily";
+        // The workflow uploads to "<prefix>/latest/latest.json"; a base without the trailing
+        // segment made every check hit "<prefix>/latest.json" (404) and fall back to the
+        // upstream GitHub release, which is always older than a rolling build.
+        public const string DefaultBaseUrl = "https://static.khbit.cn/lazily/latest";
 
         private static readonly HttpClient http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
 

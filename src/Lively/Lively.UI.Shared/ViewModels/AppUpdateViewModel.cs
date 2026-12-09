@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lively.Common;
 using Lively.Common.Helpers;
@@ -219,10 +219,12 @@ namespace Lively.UI.Shared.ViewModels
                     UpdateStatusText = i18n.GetString("DescriptionUpdateAvailable");
                     break;
                 case AppUpdateStatus.invalid:
+                    // 只表示「远端版本比本地旧」：更新源没取到本项目的清单时会回落到上游
+                    // GitHub 发布，那个版本永远比滚动构建旧。给用户一个能自己判断的说法。
                     IsUpdateAvailable = false;
                     IsUpdateDownloaded = false;
-                    UpdateStatusSeverity = "Error";
-                    UpdateStatusText = "This software has unique version tag~";
+                    UpdateStatusSeverity = "Warning";
+                    UpdateStatusText = i18n.GetString("TextUpdateSourceStale");
                     break;
                 case AppUpdateStatus.notchecked:
                     IsUpdateAvailable = false;

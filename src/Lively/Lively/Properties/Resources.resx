@@ -550,6 +550,9 @@ If still not working, close &amp; start Lively again/restart windows.
   <data name="TextupdateCheckFail" xml:space="preserve">
     <value>Failed to check for software update</value>
   </data>
+  <data name="TextUpdateSourceStale" xml:space="preserve">
+    <value>No build newer than this one was published yet</value>
+  </data>
   <data name="TextUpdateChecking" xml:space="preserve">
     <value>Checking for update</value>
   </data>

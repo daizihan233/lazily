@@ -550,6 +550,9 @@ Windows 7 系统只需设置“调整为最佳外观”&amp; 并应用。
   <data name="TextupdateCheckFail" xml:space="preserve">
     <value>检查更新出错</value>
   </data>
+  <data name="TextUpdateSourceStale" xml:space="preserve">
+    <value>暂无比当前更新的发布版本</value>
+  </data>
   <data name="TextUpdateChecking" xml:space="preserve">
     <value>正在检查更新</value>
   </data>
