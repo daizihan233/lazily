@@ -235,9 +235,6 @@ jobs:
           Push-OSS 'release/latest.json'   "$env:OSS_PREFIX/$ver/latest.json"
           Push-OSS "release/$setup"        "$env:OSS_PREFIX/latest/$setup"
           Push-OSS 'release/latest.json'   "$env:OSS_PREFIX/latest/latest.json"
-          # 兼容已安装的旧构建：它们把 DefaultBaseUrl 拼成 "<prefix>/latest.json"（少一层
-          # latest/），不发这一份就永远 404、只能回落到比滚动版本旧的上游 release。
-          Push-OSS 'release/latest.json'   "$env:OSS_PREFIX/latest.json"
           Write-Host "OSS upload completed: $env:OSS_PREFIX/$ver/"
 
       # 一致性闸门：回读 latest.json 确认版本真的是这次构建的，否则宁可红，
