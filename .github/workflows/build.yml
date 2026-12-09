@@ -201,6 +201,16 @@ jobs:
           $manifest | ConvertTo-Json | Set-Content 'release/latest.json' -Encoding utf8
           Get-Content 'release/latest.json'
 
+      # 安装器在这里就能下载试用，不必等漫长的 OSS 上传走完：这一步之后的失败不会让
+      # 你拿不到包。artifact 是 zip，里面是 latest.json + Lazily-Setup-<ver>.exe。
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lazily-installer
+          path: release/**
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Upload to OSS (infinite retry)
         shell: pwsh
         run: |
@@ -260,12 +270,6 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "delete $key failed" }
           }
 
-      - name: Upload build artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: lazily-installer
-          path: release/**
-          if-no-files-found: error
 
       # 发布闸门：OSS 已同步且回读校验通过才走到这里，所以公开的 Release 背后必有完整镜像。
       - name: Publish GitHub Release
