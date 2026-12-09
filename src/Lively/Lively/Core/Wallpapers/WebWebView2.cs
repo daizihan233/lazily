@@ -1,8 +1,9 @@
-﻿using Lively.Common;
+using Lively.Common;
 using Lively.Common.Exceptions;
 using Lively.Common.Extensions;
 using Lively.Common.Helpers;
 using Lively.Common.Helpers.Pinvoke;
+using Lively.Common.Helpers.WallpaperEngine;
 using Lively.Common.JsonConverters;
 using Lively.Models;
 using Lively.Models.Enums;
@@ -77,7 +78,12 @@ namespace Lively.Core.Wallpapers
             cmdArgs.Append(" --wallpaper-property " + "\"" + LivelyPropertyCopyPath + "\"");
             cmdArgs.Append(" --wallpaper-geometry " + display.Bounds.Width + "x" + display.Bounds.Height);
             // --audio false Issue: https://github.com/commandlineparser/commandline/issues/702
-            cmdArgs.Append(model.LivelyInfo.Type == WallpaperType.webaudio ? " --wallpaper-audio true" : " ");
+            // Workshop scenes drive their visuals from system audio, exactly like in Wallpaper
+            // Engine; webaudio pages ask for it explicitly. A plain web page never reads it, so
+            // don't pay for a WASAPI loopback capture there.
+            var useSystemAudio = model.LivelyInfo.Type == WallpaperType.webaudio ||
+                (model.LivelyInfo.Type == WallpaperType.web && WorkshopConverter.IsWorkshopProject(filePath));
+            cmdArgs.Append(useSystemAudio ? " --wallpaper-audio true" : " ");
             cmdArgs.Append(!string.IsNullOrEmpty(audioVisualizerId) ? " --wallpaper-audio-id " + audioVisualizerId : " ");
             cmdArgs.Append(!string.IsNullOrWhiteSpace(debugPort) ? " --wallpaper-debug " + debugPort : " ");
             cmdArgs.Append(model.LivelyInfo.Type.IsOnlineWallpaper() ? " --wallpaper-type online" : " --wallpaper-type local");

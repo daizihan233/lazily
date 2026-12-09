@@ -1,7 +1,8 @@
-﻿using Lively.Common;
+using Lively.Common;
 using Lively.Common.Exceptions;
 using Lively.Common.Extensions;
 using Lively.Common.Helpers.Pinvoke;
+using Lively.Common.Helpers.WallpaperEngine;
 using Lively.Common.JsonConverters;
 using Lively.Models;
 using Lively.Models.Enums;
@@ -70,7 +71,11 @@ namespace Lively.Core.Wallpapers
             cmdArgs.Append(" --wallpaper-volume " + volume);
             cmdArgs.Append(" --wallpaper-geometry " + display.Bounds.Width + "x" + display.Bounds.Height);
             //--audio false Issue: https://github.com/commandlineparser/commandline/issues/702
-            cmdArgs.Append(model.LivelyInfo.Type == WallpaperType.webaudio ? " --wallpaper-audio true" : " ");
+            // Same rule as the WebView2 player: workshop scenes consume the system audio
+            // spectrum, plain web pages do not.
+            var useSystemAudio = model.LivelyInfo.Type == WallpaperType.webaudio ||
+                (model.LivelyInfo.Type == WallpaperType.web && WorkshopConverter.IsWorkshopProject(path));
+            cmdArgs.Append(useSystemAudio ? " --wallpaper-audio true" : " ");
             cmdArgs.Append(!string.IsNullOrEmpty(audioVisualizerId) ? " --wallpaper-audio-id " + audioVisualizerId : " ");
             cmdArgs.Append(!string.IsNullOrWhiteSpace(debugPort) ? " --wallpaper-debug " + debugPort : " ");
             cmdArgs.Append(model.LivelyInfo.Type == WallpaperType.url || model.LivelyInfo.Type == WallpaperType.videostream ? " --wallpaper-type online" : " --wallpaper-type local");

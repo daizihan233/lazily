@@ -422,6 +422,25 @@ namespace Lively.Common.Helpers.WallpaperEngine
         /// import. The scene page reads it itself; the web player needs it up front to size its
         /// rasterization surface, since a third party index.html never looks at the sidecar.
         /// </summary>
+        /// <summary>
+        /// True when the page sits next to a we2lively.json, i.e. it is a converted workshop
+        /// project rather than a plain web wallpaper. Used to decide whether the audio loopback
+        /// capture is worth starting: only scenes consume the spectrum.
+        /// </summary>
+        public static bool IsWorkshopProject(string pagePath)
+        {
+            try
+            {
+                var folder = Path.GetDirectoryName(pagePath ?? string.Empty);
+                return !string.IsNullOrEmpty(folder) &&
+                    File.Exists(Path.Combine(folder, SidecarFileName));
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public static double? TryGetRenderScale(string wallpaperFolder)
         {
             try
@@ -511,6 +530,22 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 "  }\n" +
                 "  return value;\n" +
                 "}\n" +
+                // The host pushes the system audio spectrum as livelyAudioListener(double[128]):
+                // 64 bands left then 64 right. Wallpaper Engine scenes consume it twice - through
+                // the registered wallpaperRegisterAudioListener callback and through the shader
+                // audio uniforms - so fill both: __wePushAudio for the callback, setAudio for the
+                // renderer's band provider (which the uniform upload reads each frame).
+                "var weAudio = { left: new Array(64).fill(0), right: new Array(64).fill(0) };\n" +
+                "function livelyAudioListener(audioArray) {\n" +
+                "  try {\n" +
+                "    if (window.__wePushAudio) window.__wePushAudio(audioArray);\n" +
+                "    if (!audioArray || audioArray.length < 128) return;\n" +
+                "    for (var i = 0; i < 64; i++) {\n" +
+                "      weAudio.left[i] = audioArray[i] || 0;\n" +
+                "      weAudio.right[i] = audioArray[i + 64] || 0;\n" +
+                "    }\n" +
+                "  } catch (e) { }\n" +
+                "}\n" +
                 "function livelyPropertyListener(name, value) {\n" +
                 "  var patch = {};\n" +
                 "  patch[name] = toEngineValue(name, value);\n" +
@@ -535,6 +570,8 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 "    // Lively pushes every saved control value once the page has loaded; buffer\n" +
                 "    // anything that arrives before the scene is ready instead of dropping it.\n" +
                 "    window.__weScene = instance;\n" +
+                "    // Hand the renderer a live band source; without it the spectrum uniforms stay flat.\n" +
+                "    try { instance.setAudio({ snapshot: function () { return weAudio; } }); } catch (e) { }\n" +
                 "    pending.forEach(function (p) { try { instance.setProperties(p); } catch (e) { } });\n" +
                 "    pending.length = 0;\n" +
                 "    // The shim only listens to the DOM when the host hands it a canvas, which a desktop\n" +
