@@ -1,4 +1,4 @@
-﻿syntax = "proto3";
+syntax = "proto3";
 package Lively.Grpc.Common.Proto.Settings;
 import "google/protobuf/empty.proto";
 
@@ -84,6 +84,16 @@ message SettingsDataModel {
     GetScreensResponse selected_audio_output_display = 72;
     string visualizer_audio_device_id = 73;
     bool restart_after_lockscreen = 74;
+    string steam_install_directory = 75;
+    string steam_account_name = 76;
+    string steam_api_key = 77;
+    bool workshop_transcode_enabled = 78;
+    int32 workshop_transcode_width = 79;
+    int32 workshop_transcode_height = 80;
+    int32 workshop_transcode_fps = 81;
+    int32 workshop_transcode_quality = 82;
+    double workshop_render_scale = 83;
+    bool audio_muted = 84;
 }
 
 message AppRulesSettings {

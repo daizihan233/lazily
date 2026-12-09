@@ -1,4 +1,4 @@
-﻿using Lively.Common;
+using Lively.Common;
 using Lively.Common.Factories;
 using Lively.Common.Helpers;
 using Lively.Common.Services;
@@ -24,6 +24,7 @@ namespace Lively.Services
 {
     public class Systray : ISystray
     {
+        private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly Dictionary<TrayMenuItem, ToolStripMenuItem> trayMenuItems = [];
         private readonly static Icon appIcon = Properties.Icons.appicon;
         private readonly static Icon appIconGrey = Properties.Icons.appicon_grey;
@@ -69,7 +70,7 @@ namespace Lively.Services
             notifyIcon.DoubleClick += (s, args) => runner.ShowUI();
             notifyIcon.ContextMenuStrip = new ContextMenuStrip();
             notifyIcon.Icon = appIcon;
-            notifyIcon.Text = "Lively Wallpaper";
+            notifyIcon.Text = Constants.ApplicationType.DisplayName;
             notifyIcon.Visible = userSettings.Settings.SysTrayIcon;
             var toolStripColor = Color.FromArgb(55, 55, 55);
             notifyIcon.ContextMenuStrip = new ContextMenuStrip
@@ -100,6 +101,26 @@ namespace Lively.Services
             };
             notifyIcon.ContextMenuStrip.Items.Add(pauseTrayMenu);
             trayMenuItems[TrayMenuItem.pauseWallpaper] = pauseTrayMenu;
+
+            var muteTrayMenu = new ToolStripMenuItem(GetMenuItemString(TrayMenuItem.muteWallpaper), null)
+            {
+                Checked = userSettings.Settings.AudioMuted,
+            };
+            muteTrayMenu.Click += (s, e) =>
+            {
+                userSettings.Settings.AudioMuted = !userSettings.Settings.AudioMuted;
+                muteTrayMenu.Checked = userSettings.Settings.AudioMuted;
+                try
+                {
+                    userSettings.Save<SettingsModel>();
+                }
+                catch (Exception ex)
+                {
+                    Logger.Error(ex.ToString());
+                }
+            };
+            notifyIcon.ContextMenuStrip.Items.Add(muteTrayMenu);
+            trayMenuItems[TrayMenuItem.muteWallpaper] = muteTrayMenu;
 
             var changeWallpaperTrayMenu = new ToolStripMenuItem(GetMenuItemString(TrayMenuItem.changeWallpaper), null);
             changeWallpaperTrayMenu.Click += async (s, e) => await SetRandomWallpapers();
@@ -400,6 +421,7 @@ namespace Lively.Services
                 TrayMenuItem.reportBug => i18n.GetString("ReportBug/Header"),
                 TrayMenuItem.exitApp => i18n.GetString("TextExit"),
                 TrayMenuItem.pauseWallpaper => i18n.GetString("TextPauseWallpapers"),
+                TrayMenuItem.muteWallpaper => i18n.GetString("TextMuteWallpapers"),
                 TrayMenuItem.customiseWallpaper => i18n.GetString("TextCustomiseWallpaper"),
                 TrayMenuItem.updateApp => i18n.GetString("TextUpdateChecking"),
                 _ => throw new NotImplementedException(),
@@ -415,6 +437,7 @@ namespace Lively.Services
             reportBug,
             exitApp,
             pauseWallpaper,
+            muteWallpaper,
             customiseWallpaper,
             updateApp
         }

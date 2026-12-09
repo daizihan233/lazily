@@ -329,6 +329,9 @@ ASALocalRun/
 # MFractors (Xamarin productivity tool) working folder 
 .mfractor/
 
+# Publish output
+/dist/
+
 # Lively binary folders
 /src/Lively/Lively/Bundle/
 /src/Lively/Lively/Plugins/

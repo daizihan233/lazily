@@ -3,6 +3,7 @@ using Lively.Models.Enums;
 using Lively.UI.WinUI.Views.Pages;
 using Lively.UI.WinUI.Views.Pages.Gallery;
 using Lively.UI.WinUI.Views.Pages.Settings;
+using Lively.UI.WinUI.Views.Pages.Workshop;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Animation;
 using System;
@@ -43,6 +44,7 @@ namespace Lively.UI.WinUI.Services
             {
                 ContentPageType.library => typeof(LibraryView),
                 ContentPageType.gallery => typeof(GalleryView),
+                ContentPageType.workshop => typeof(WorkshopView),
                 ContentPageType.appupdate => typeof(AppUpdateView),
                 ContentPageType.settingsGeneral => typeof(SettingsGeneralView),
                 ContentPageType.settingsPerformance => typeof(SettingsPerformanceView),

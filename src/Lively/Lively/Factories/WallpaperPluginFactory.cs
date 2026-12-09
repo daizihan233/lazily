@@ -1,4 +1,5 @@
 ﻿using Lively.Common.Helpers;
+using Lively.Common.Helpers.WallpaperEngine;
 using Lively.Common.Services;
 using Lively.Core;
 using Lively.Core.Display;
@@ -68,7 +69,7 @@ namespace Lively.Factories
                                 GetWebView2UserDataDir(arrangement, display, isWindowed),
                                 userSettings.Settings.ApplicationTheme,
                                 userSettings.Settings.AudioVolumeGlobal,
-                                GetWebView2Scale(display, isWindowed),
+                                GetWebView2Scale(display, isWindowed, model),
                                 userSettings.Settings.VisualizerAudioDeviceId);
                     }
                     break;
@@ -218,6 +219,28 @@ namespace Lively.Factories
 
             // When running as child of WorkerW/Progman, the WebView2 surface does not pick up the correct DPI. 
             return DpiUtil.TryGetDisplayScale(display.HMonitor, out double targetScale) ? targetScale : null;
+        }
+
+        /// <summary>
+        /// DPI scale for a web wallpaper, folded together with its import render scale. An imported
+        /// WE web project keeps its own index.html, which never reads the sidecar, so the lower
+        /// render resolution has to be applied to the player's rasterization surface instead.
+        /// Only scales down: a value of 1 keeps the previous behaviour of not overriding DPI.
+        /// </summary>
+        private double? GetWebView2Scale(DisplayMonitor display, bool isWindowed, LibraryModel model)
+        {
+            var dpiScale = GetWebView2Scale(display, isWindowed);
+            var folder = model?.LivelyInfoFolderPath;
+            if (string.IsNullOrEmpty(folder))
+                return dpiScale;
+            // A generated scene page reads the sidecar and applies renderDpr itself; scaling the
+            // surface too would square the factor. Only the copied third party page needs this.
+            if (File.Exists(Path.Combine(folder, WorkshopConverter.RendererFileName)))
+                return dpiScale;
+            var renderDpr = WorkshopConverter.TryGetRenderScale(folder);
+            if (renderDpr == null || renderDpr.Value >= 1)
+                return dpiScale;
+            return (dpiScale ?? 1.0) * renderDpr.Value;
         }
 
         #region exceptions

@@ -77,7 +77,13 @@ namespace Lively.Common
         
         public static class ApplicationType
         {
+            /// <summary>
+            /// Legacy name. It is also the local app data folder name, so it must not change:
+            /// doing so would orphan every wallpaper library, setting and log already on disk.
+            /// </summary>
             public static string Name { get; } = "Lively Wallpaper";
+            /// <summary>What the product calls itself in the UI.</summary>
+            public static string DisplayName { get; } = "Lazily";
             public static bool IsTestBuild { get; } = false;
         }
 

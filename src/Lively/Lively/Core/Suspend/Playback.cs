@@ -1,4 +1,4 @@
-﻿using Lively.Common.Helpers;
+using Lively.Common.Helpers;
 using Lively.Common.Helpers.Pinvoke;
 using Lively.Common.Services;
 using Lively.Core.Display;
@@ -36,6 +36,9 @@ namespace Lively.Core.Suspend
 
         private readonly DispatcherTimer dispatcherTimer;
         private bool isLockScreen, isRemoteSession;
+        // True while a real fullscreen app holds a screen and the wallpapers were torn down
+        // to hand the memory back (low-end machines). Reset when that app goes away.
+        private bool isFullscreenMemoryReleased;
         private bool disposedValue;
 
         private readonly IUserSettingsService userSettings;
@@ -126,6 +129,7 @@ namespace Lively.Core.Suspend
                 }
                 else
                 {
+                    EvaluateFullscreenMemoryRelease();
                     switch (userSettings.Settings.ProcessMonitorAlgorithm)
                     {
                         case ProcessMonitorAlgorithm.foreground:
@@ -389,12 +393,64 @@ namespace Lively.Core.Suspend
 
         private void SetWallpaperVolume(int volume)
         {
+            if (userSettings.Settings.AudioMuted)
+                volume = 0;
             WallpaperControlChanged?.Invoke(this, new WallpaperControlEventArgs(WallpaperControlAction.SetVolume, null, volume));
         }
 
         private void SetWallpaperVolume(int volume, DisplayMonitor display)
         {
+            if (userSettings.Settings.AudioMuted)
+                volume = 0;
             WallpaperControlChanged?.Invoke(this, new WallpaperControlEventArgs(WallpaperControlAction.SetVolume, display, volume));
+        }
+
+        /// <summary>
+        /// Closes the wallpapers down while a real fullscreen app (not a maximized window) owns a
+        /// screen, then restores them once it is gone. Closing is what actually returns the player
+        /// processes' memory; pausing alone only stops the frames.
+        /// </summary>
+        private void EvaluateFullscreenMemoryRelease()
+        {
+            if (userSettings.Settings.AppFullscreenPause != AppRules.pause)
+                return;
+
+            var isFullscreen = IsTrueFullscreenWindowPresent();
+            if (isFullscreen == isFullscreenMemoryReleased)
+                return;
+
+            isFullscreenMemoryReleased = isFullscreen;
+            if (isFullscreen)
+            {
+                Logger.Info("Fullscreen app detected, closing wallpapers to release memory.");
+                WallpaperControlChanged?.Invoke(this, new WallpaperControlEventArgs(WallpaperControlAction.Close));
+            }
+            else
+            {
+                Logger.Info("Fullscreen app exited, restoring wallpapers.");
+                WallpaperControlChanged?.Invoke(this, new WallpaperControlEventArgs(WallpaperControlAction.Restore));
+            }
+        }
+
+        /// <summary>
+        /// A maximized window also covers the work area, so it is explicitly excluded: only a
+        /// window covering the whole screen bounds counts as fullscreen.
+        /// </summary>
+        private bool IsTrueFullscreenWindowPresent()
+        {
+            foreach (var hwnd in WindowUtil.GetVisibleTopLevelWindows())
+            {
+                if (NativeMethods.IsZoomed(hwnd) || WindowUtil.IsExcludedDesktopWindowClass(hwnd))
+                    continue;
+
+                var display = displayManager.GetDisplayMonitorFromHWnd(hwnd);
+                if (display == null)
+                    continue;
+
+                if (WindowUtil.IsWindowCoveringTarget(hwnd, display.Bounds, 0.98))
+                    return true;
+            }
+            return false;
         }
 
         private bool IsPauseDueToSystemState()

@@ -1,4 +1,4 @@
-﻿using Lively.Models;
+using Lively.Models;
 using Lively.Models.Enums;
 using System;
 
@@ -34,6 +34,14 @@ namespace Lively.Core.Suspend
     {
         Pause,
         Play,
-        SetVolume
+        SetVolume,
+        /// <summary>
+        /// A real fullscreen app took the screen: tear the players down to give the memory back.
+        /// </summary>
+        Close,
+        /// <summary>
+        /// Fullscreen app is gone: bring the wallpapers back from the saved layout.
+        /// </summary>
+        Restore
     }
 }

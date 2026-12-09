@@ -1,4 +1,4 @@
-﻿using Google.Protobuf.WellKnownTypes;
+using Google.Protobuf.WellKnownTypes;
 using GrpcDotNetNamedPipes;
 using Lively.Common;
 using Lively.Grpc.Common.Proto.Settings;
@@ -226,6 +226,15 @@ namespace Lively.Grpc.Client
                 TileSize = settings.TileSize,
                 LivelyGuiRendering = (GuiMode)settings.UIMode,
                 WallpaperDir = settings.WallpaperDir,
+                SteamInstallDirectory = settings.SteamInstallDirectory ?? string.Empty,
+                SteamAccountName = settings.SteamAccountName ?? string.Empty,
+                SteamApiKey = settings.SteamApiKey ?? string.Empty,
+                WorkshopTranscodeEnabled = settings.WorkshopTranscodeEnabled,
+                WorkshopTranscodeWidth = settings.WorkshopTranscodeWidth,
+                WorkshopTranscodeHeight = settings.WorkshopTranscodeHeight,
+                WorkshopTranscodeFps = settings.WorkshopTranscodeFps,
+                WorkshopTranscodeQuality = settings.WorkshopTranscodeQuality,
+                WorkshopRenderScale = settings.WorkshopRenderScale,
                 WallpaperDirMoveExistingWallpaperNewDir = settings.WallpaperDirMoveExistingWallpaperNewDir,
                 SysTrayIcon = settings.SysTrayIcon,
                 WebDebugPort = settings.WebDebugPort,
@@ -234,6 +243,7 @@ namespace Lively.Grpc.Client
                 WallpaperBundleVersion = settings.WallpaperBundleVersion,
                 AudioVolumeGlobal = settings.AudioVolumeGlobal,
                 AudioOnlyOnDesktop = settings.AudioOnlyOnDesktop,
+                AudioMuted = settings.AudioMuted,
                 WallpaperScaling = (WallpaperScalerRule)settings.WallpaperScaling,
                 CefDiskCache = settings.CefDiskCache,
                 DebugMenu = settings.DebugMenu,
@@ -346,6 +356,15 @@ namespace Lively.Grpc.Client
                 TileSize = settings.TileSize,
                 UIMode = (LivelyGUIState)((int)settings.LivelyGuiRendering),
                 WallpaperDir = settings.WallpaperDir,
+                SteamInstallDirectory = settings.SteamInstallDirectory,
+                SteamAccountName = settings.SteamAccountName,
+                SteamApiKey = settings.SteamApiKey,
+                WorkshopTranscodeEnabled = settings.WorkshopTranscodeEnabled,
+                WorkshopTranscodeWidth = settings.WorkshopTranscodeWidth,
+                WorkshopTranscodeHeight = settings.WorkshopTranscodeHeight,
+                WorkshopTranscodeFps = settings.WorkshopTranscodeFps,
+                WorkshopTranscodeQuality = settings.WorkshopTranscodeQuality,
+                WorkshopRenderScale = settings.WorkshopRenderScale,
                 WallpaperDirMoveExistingWallpaperNewDir = settings.WallpaperDirMoveExistingWallpaperNewDir,
                 SysTrayIcon = settings.SysTrayIcon,
                 WebDebugPort = settings.WebDebugPort,
@@ -354,6 +373,7 @@ namespace Lively.Grpc.Client
                 WallpaperBundleVersion = settings.WallpaperBundleVersion,
                 AudioVolumeGlobal = settings.AudioVolumeGlobal,
                 AudioOnlyOnDesktop = settings.AudioOnlyOnDesktop,
+                AudioMuted = settings.AudioMuted,
                 WallpaperScaling = (WallpaperScaler)settings.WallpaperScaling,
                 CefDiskCache = settings.CefDiskCache,
                 DebugMenu = settings.DebugMenu,

@@ -42,5 +42,6 @@
     <Compile Include="$(MSBuildThisFileDirectory)ViewModels\Settings\SettingsSystemViewModel.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ViewModels\Settings\SettingsWallpaperViewModel.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ViewModels\ShareWallpaperViewModel.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ViewModels\WorkshopViewModel.cs" />
   </ItemGroup>
 </Project>

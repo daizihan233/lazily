@@ -439,6 +439,9 @@ Windows 7 系统只需设置“调整为最佳外观”&amp; 并应用。
   <data name="TextPauseWallpapers" xml:space="preserve">
     <value>暂停壁纸</value>
   </data>
+  <data name="TextMuteWallpapers" xml:space="preserve">
+    <value>壁纸静音</value>
+  </data>
   <data name="TextPerformanceKill.Content" xml:space="preserve">
     <value>终止</value>
   </data>

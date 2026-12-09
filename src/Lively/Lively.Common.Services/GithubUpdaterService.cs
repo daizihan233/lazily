@@ -110,6 +110,14 @@ namespace Lively.Common.Services
 
         public async Task<(Uri Url, string FileName, Version AppVersion)> GetLatestRelease(bool isBeta)
         {
+            // Own static host first: works without GitHub access, which is unreliable on some networks.
+            if (!isBeta)
+            {
+                var manifest = await UpdateManifest.GetLatest(UpdateManifest.DefaultBaseUrl);
+                if (manifest != null)
+                    return (manifest.Url, manifest.FileName, manifest.Version);
+            }
+
             var userName = "rocksdanister";
             var repositoryName = isBeta ? "lively-beta" : "lively";
             var gitRelease = await GithubUtil.GetLatestRelease(userName, repositoryName);

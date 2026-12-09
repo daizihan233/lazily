@@ -153,6 +153,7 @@ namespace Lively.UI.WinUI
                 .AddSingleton<GalleryViewModel>()
                 .AddSingleton<GallerySubscriptionViewModel>()
                 .AddSingleton<AppUpdateViewModel>()
+                .AddSingleton<WorkshopViewModel>()
                 .AddSingleton<ICacheService, DiskCacheService>((e) => new DiskCacheService(e.GetRequiredService<IHttpClientFactory>(), Path.Combine(Path.GetTempPath(), "Lively Wallpaper", "gallery")))
                 .AddSingleton<IDepthEstimate, MiDaS>()
                 // Scoped

@@ -177,7 +177,7 @@ namespace Lively.Common.Helpers.Files
                 await Task.Delay(initialDelay);
                 try
                 {
-                    await Task.Run(() => Directory.Delete(folderPath, true));
+                    await Task.Run(() => DeleteDirectoryJunctionSafe(folderPath));
                 }
                 catch (Exception ex)
                 {
@@ -185,7 +185,7 @@ namespace Lively.Common.Helpers.Files
                     await Task.Delay(retryDelay);
                     try
                     {
-                        await Task.Run(() => Directory.Delete(folderPath, true));
+                        await Task.Run(() => DeleteDirectoryJunctionSafe(folderPath));
                     }
                     catch (Exception ie)
                     {
@@ -195,6 +195,26 @@ namespace Lively.Common.Helpers.Files
                 }
             }
             return status;
+        }
+
+        /// <summary>
+        /// Deletes a directory tree without following NTFS junctions. Directory.Delete(recursive)
+        /// throws UnauthorizedAccessException on a reparse point, which made import folders
+        /// (a junction into the Steam library) impossible to remove from the library.
+        /// </summary>
+        private static void DeleteDirectoryJunctionSafe(string folderPath)
+        {
+            var attributes = File.GetAttributes(folderPath);
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                Directory.Delete(folderPath, false);
+                return;
+            }
+            foreach (var file in Directory.GetFiles(folderPath))
+                File.Delete(file);
+            foreach (var dir in Directory.GetDirectories(folderPath))
+                DeleteDirectoryJunctionSafe(dir);
+            Directory.Delete(folderPath, false);
         }
 
         //ref: https://docs.microsoft.com/en-us/dotnet/standard/io/how-to-copy-directories

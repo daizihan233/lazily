@@ -382,6 +382,19 @@
   <ItemGroup>
     <CustomAdditionalCompileInputs Remove="UserControls\DisplaySelector.xaml" />
   </ItemGroup>
+  <!--  Bundled steamcmd so new workshop items can be downloaded without the Steam client.  -->
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\tools\we2lively\steamcmd\steamcmd.exe')">
+    <Content Include="$(MSBuildThisFileDirectory)..\..\..\tools\we2lively\steamcmd\**\*">
+      <Link>plugins\steamcmd\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+  <!--  Bundled ffmpeg so transcoding works on machines without it installed or online.  -->
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\tools\we2lively\bin\ffmpeg.exe')">
+    <Content Include="$(MSBuildThisFileDirectory)..\..\..\tools\we2lively\bin\ffmpeg.exe" Link="plugins\ffmpeg\ffmpeg.exe">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
   <ItemGroup>
     <Resource Remove="UserControls\DisplaySelector.xaml" />
   </ItemGroup>

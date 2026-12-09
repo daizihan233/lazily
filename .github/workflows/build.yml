@@ -1,0 +1,266 @@
+name: Rolling Build & Publish
+on:
+  push:
+    branches:
+      - core-separation
+  # push 事件偶发不投递时的兜底。手动触发没有 head_commit，
+  # startsWith(head_commit.message,'docs') 对空值求值为 false，不会误跳过。
+  workflow_dispatch:
+
+# 同一时间只跑最新一次：新提交推上来直接取消正在跑的旧构建（旧提交编完也过期了）。
+concurrency:
+  group: rolling-build-and-publish
+  cancel-in-progress: true
+
+# 只需要发布 release 一项提权，其余默认只读。
+permissions:
+  contents: write
+
+env:
+  OSS_ENDPOINT: ${{ vars.LAZILY_OSS_ENDPOINT || 'https://cn-nb1.rains3.com' }}
+  OSS_BUCKET: ${{ vars.LAZILY_OSS_BUCKET || 'kuohu-objects' }}
+  OSS_PREFIX: ${{ vars.LAZILY_OSS_PREFIX || 'lazily' }}
+  # 必须和 UpdateManifest.DefaultBaseUrl 一致，否则客户端读不到 latest.json。
+  PUBLIC_BASE: ${{ vars.LAZILY_PUBLIC_BASE || 'https://static.khbit.cn/lazily' }}
+  AWS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.OSS_SECRET_KEY }}
+  AWS_DEFAULT_REGION: cn-nb1
+  AWS_REQUEST_CHECKSUM_CALCULATION: WHEN_REQUIRED
+
+jobs:
+  # 版本号只算一次，经 job output 给下游共用：若各自 Get-Date，跨午夜/月末或
+  # 失败重跑时会算出不同版本，安装包与 latest.json 就会对不上。
+  version:
+    if: ${{ !startsWith(github.event.head_commit.message, 'docs') }}
+    runs-on: ubuntu-latest
+    outputs:
+      ver: ${{ steps.compute.outputs.ver }}
+    steps:
+      - id: compute
+        name: Compute rolling version
+        run: |
+          # .NET 的 AssemblyVersion 天生四段，所以用 YYYY.M.D.N（全数字、无前导零）。
+          # 单调递增：跨日、跨月、跨年都比上一次大，客户端的 Version.CompareTo 才认得出更新。
+          y=$(date -u +%Y)
+          m=$(date -u +%-m)
+          d=$(date -u +%-d)
+          echo "ver=${y}.${m}.${d}.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+  build_and_publish:
+    name: Build & Publish
+    needs: version
+    if: ${{ (github.ref == 'refs/heads/core-separation' || github.event_name == 'workflow_dispatch') && !startsWith(github.event.head_commit.message, 'docs') }}
+    runs-on: windows-latest
+    timeout-minutes: 300
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      # publish.ps1 的 9 项必需组件里有 4 个二进制不在仓库中（Plugins/ 与 tools/ 都是
+      # gitignore 的），新 clone 上不存在。必须在 build 之前铺好，否则脚本直接 throw。
+      - name: Stage bundled binaries
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path 'src/Lively/Lively/Plugins/mpv' | Out-Null
+          New-Item -ItemType Directory -Force -Path 'tools/we2lively/bin' | Out-Null
+          New-Item -ItemType Directory -Force -Path 'tools/we2lively/steamcmd' | Out-Null
+
+          # mpv：取 shinchiro 最新 x86_64 构建，只要 mpv.exe 与 d3dcompiler_43.dll。
+          # 用匿名 REST 而不是 gh：gh 在 runner 上不自动带 GH_TOKEN，这里也不需要鉴权。
+          $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest' -Headers @{ 'User-Agent' = 'lazily-ci' }
+          $asset = @($rel.assets.name) | Where-Object { $_ -match '^mpv-x86_64-\d' } | Select-Object -First 1
+          if (-not $asset) { throw 'mpv asset not found' }
+          Write-Host "mpv asset: $asset"
+          Invoke-WebRequest -Uri "https://github.com/shinchiro/mpv-winbuild-cmake/releases/latest/download/$asset" -OutFile 'mpv.7z' -UseBasicParsing
+          # 7-Zip 在 windows-latest 上预装，但 PATH 未必带，显式兜底一次。
+          $sevenZip = (Get-Command 7z -ErrorAction SilentlyContinue).Source
+          if (-not $sevenZip) { $sevenZip = 'C:\Program Files\7-Zip\7z.exe' }
+          if (-not (Test-Path $sevenZip)) { throw '7z not found' }
+          & $sevenZip x 'mpv.7z' '-ompv-extract' -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "7z failed ($LASTEXITCODE)" }
+          Copy-Item 'mpv-extract/mpv.exe' 'src/Lively/Lively/Plugins/mpv/mpv.exe' -Force
+          Copy-Item 'mpv-extract/d3dcompiler_43.dll' 'src/Lively/Lively/Plugins/mpv/d3dcompiler_43.dll' -Force
+
+          # ffmpeg：转码用，走 Lively.UI.WinUI.csproj 的条件 ItemGroup 进 plugins/ffmpeg
+          Invoke-WebRequest -Uri 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip' -OutFile 'ffmpeg.zip' -UseBasicParsing
+          Expand-Archive 'ffmpeg.zip' -DestinationPath 'ffmpeg-extract' -Force
+          $ff = Get-ChildItem 'ffmpeg-extract' -Recurse -Filter 'ffmpeg.exe' | Select-Object -First 1
+          if (-not $ff) { throw 'ffmpeg.exe not found in archive' }
+          Copy-Item $ff.FullName 'tools/we2lively/bin/ffmpeg.exe' -Force
+
+          # steamcmd：下载工坊项用，同样走条件 ItemGroup 进 plugins/steamcmd
+          Invoke-WebRequest -Uri 'https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip' -OutFile 'steamcmd.zip' -UseBasicParsing
+          Expand-Archive 'steamcmd.zip' -DestinationPath 'tools/we2lively/steamcmd' -Force
+
+          # 安装器依赖：Script_x64.iss 会引用这三个文件，缺了 ISCC 编译不过
+          New-Item -ItemType Directory -Force -Path 'src/installer/VC' | Out-Null
+          New-Item -ItemType Directory -Force -Path 'src/installer/dotnetcore' | Out-Null
+          Invoke-WebRequest -Uri 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile 'src/installer/VC/VC_redist.x64.exe' -UseBasicParsing
+          Invoke-WebRequest -Uri 'https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/9.0.11/windowsdesktop-runtime-9.0.11-win-x64.exe' -OutFile 'src/installer/dotnetcore/windowsdesktop-runtime-9.0.11-win-x64.exe' -UseBasicParsing
+          Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/?linkid=2135504' -OutFile 'src/installer/dotnetcore/netcorecheck.exe' -UseBasicParsing
+
+          if (-not (Test-Path 'src/Lively/Lively/Plugins/mpv/mpv.exe')) { throw 'mpv staging failed' }
+          if (-not (Test-Path 'tools/we2lively/bin/ffmpeg.exe')) { throw 'ffmpeg staging failed' }
+          if (-not (Test-Path 'tools/we2lively/steamcmd/steamcmd.exe')) { throw 'steamcmd staging failed' }
+          Write-Host 'all bundled binaries staged'
+
+      # 版本号必须两处同步：publish.ps1 会比对 Lively.exe 的 FileVersion 与 iss 的
+      # MyAppVersion，不一致直接 throw（否则装完仍报有更新，无限循环）。
+      - name: Stamp rolling version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = '${{ needs.version.outputs.ver }}'
+          Write-Host "rolling version: $ver"
+
+          $csproj = 'src/Lively/Lively/Lively.csproj'
+          $t = Get-Content $csproj -Raw
+          $t = $t -replace '<AssemblyVersion>[^<]+</AssemblyVersion>', "<AssemblyVersion>$ver</AssemblyVersion>"
+          [System.IO.File]::WriteAllText((Resolve-Path $csproj), $t, (New-Object System.Text.UTF8Encoding($false)))
+
+          # Inno 只认带 BOM 的 UTF-8，否则俄语等非 ASCII 文案会被当 ANSI 读坏
+          $iss = 'src/installer/Script_x64.iss'
+          $t = Get-Content $iss -Raw
+          $t = $t -replace '#define MyAppVersion "[^"]+"', "#define MyAppVersion `"$ver`""
+          [System.IO.File]::WriteAllText((Resolve-Path $iss), $t, (New-Object System.Text.UTF8Encoding($true)))
+
+          Select-String -Path $csproj, $iss -Pattern 'AssemblyVersion|MyAppVersion'
+
+      - name: Build and assemble (publish.ps1)
+        shell: pwsh
+        run: |
+          # CI 上没有正在运行的实例，脚本里的进程检查天然通过。
+          pwsh -NoProfile -File scripts/publish.ps1 -Configuration Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Compile installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install innosetup -y --no-progress | Out-Null
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { throw "ISCC not found at $iscc" }
+
+          # [Files] 里写的是相对 iss 所在目录的 Release\*，所以把 dist 叠过去
+          New-Item -ItemType Directory -Force -Path 'src/installer/Release' | Out-Null
+          robocopy 'dist/lazily' 'src/installer/Release' /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:2 | Out-Null
+          if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
+          $global:LASTEXITCODE = 0
+
+          & $iscc 'src/installer/Script_x64.iss'
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
+          if (-not (Test-Path 'src/installer/Output/lively_installer.exe')) { throw 'installer not produced' }
+          Write-Host ('installer: {0:N1} MB' -f ((Get-Item 'src/installer/Output/lively_installer.exe').Length / 1MB))
+
+      # latest.json 是客户端唯一读的东西（UpdateManifest.GetLatest）：version/file/url/notes。
+      # url 必须是 Inno 安装器 exe —— 更新器把下载物直接 Process.Start 带 /SILENT 执行，zip 会失败。
+      - name: Build update manifest
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = '${{ needs.version.outputs.ver }}'
+          New-Item -ItemType Directory -Force -Path 'release' | Out-Null
+          $setup = "Lazily-Setup-$ver.exe"
+          Copy-Item 'src/installer/Output/lively_installer.exe' "release/$setup" -Force
+
+          $manifest = [ordered]@{
+            version = $ver
+            file    = $setup
+            url     = "$env:PUBLIC_BASE/latest/$setup"
+            notes   = "Rolling build $ver"
+          }
+          $manifest | ConvertTo-Json | Set-Content 'release/latest.json' -Encoding utf8
+          Get-Content 'release/latest.json'
+
+      - name: Upload to OSS (infinite retry)
+        shell: pwsh
+        run: |
+          $ver = '${{ needs.version.outputs.ver }}'
+          $setup = "Lazily-Setup-$ver.exe"
+
+          # OSS 偶发 5xx / 网络抖动不能让整条发布半途而废：失败立即重试、不退避。
+          # aws s3 cp 每次尝试本身就是一次网络往返，天然构成间隔。
+          # 兜底是 job 的 timeout-minutes：超时即红，宁可少发一次也不发半成品。
+          function Push-OSS([string]$local, [string]$key) {
+            $attempt = 0
+            while ($true) {
+              $attempt++
+              Write-Host "Uploading $key (attempt $attempt)"
+              aws s3 cp $local "s3://$env:OSS_BUCKET/$key" --endpoint-url $env:OSS_ENDPOINT
+              if ($LASTEXITCODE -eq 0) { Write-Host "Uploaded $key on attempt $attempt"; return }
+              Write-Warning "上传 $key 失败（exit $LASTEXITCODE），立即重试（无限重试，不中断）"
+            }
+          }
+
+          Push-OSS "release/$setup"        "$env:OSS_PREFIX/$ver/$setup"
+          Push-OSS 'release/latest.json'   "$env:OSS_PREFIX/$ver/latest.json"
+          Push-OSS "release/$setup"        "$env:OSS_PREFIX/latest/$setup"
+          Push-OSS 'release/latest.json'   "$env:OSS_PREFIX/latest/latest.json"
+          Write-Host "OSS upload completed: $env:OSS_PREFIX/$ver/"
+
+      # 一致性闸门：回读 latest.json 确认版本真的是这次构建的，否则宁可红，
+      # 也不能让客户端从一个「声明版本 ≠ 实际安装包」的更新源里反复下载安装。
+      - name: Verify OSS manifest
+        shell: pwsh
+        run: |
+          $ver = '${{ needs.version.outputs.ver }}'
+          $out = Join-Path $env:RUNNER_TEMP 'latest.json'
+          aws s3api get-object --bucket $env:OSS_BUCKET --key "$env:OSS_PREFIX/latest/latest.json" --endpoint-url $env:OSS_ENDPOINT $out | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'read back latest.json failed' }
+          $got = (Get-Content $out -Raw | ConvertFrom-Json).version
+          if ($got -ne $ver) { throw "latest.json 声明 $got，与本次发布 $ver 不一致" }
+          $url = (Get-Content $out -Raw | ConvertFrom-Json).url
+          if ($url -notmatch '\.exe$') { throw "latest.json url 不是安装器 exe: $url" }
+          Write-Host "OK: latest.json -> $ver ($url)"
+
+      # latest/ 只保留本版本产物：残留旧安装包会让固定链接指向过期版本。
+      - name: Prune OSS latest
+        shell: pwsh
+        run: |
+          $ver = '${{ needs.version.outputs.ver }}'
+          $prefix = "$env:OSS_PREFIX/latest/"
+          $keep = @("${prefix}latest.json", "${prefix}Lazily-Setup-$ver.exe")
+
+          $listed = aws s3api list-objects-v2 --bucket $env:OSS_BUCKET --prefix $prefix --endpoint-url $env:OSS_ENDPOINT --query 'Contents[].Key' --output text
+          if ($LASTEXITCODE -ne 0) { throw 'list latest/ failed' }
+          $keys = @($listed -split '\s+') | Where-Object { $_ -and $_ -ne 'None' }
+          foreach ($key in $keys) {
+            if ($keep -contains $key) { Write-Host "keep: $key"; continue }
+            Write-Host "delete: $key"
+            aws s3 rm "s3://$env:OSS_BUCKET/$key" --endpoint-url $env:OSS_ENDPOINT
+            if ($LASTEXITCODE -ne 0) { throw "delete $key failed" }
+          }
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lazily-installer
+          path: release/**
+          if-no-files-found: error
+
+      # 发布闸门：OSS 已同步且回读校验通过才走到这里，所以公开的 Release 背后必有完整镜像。
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ver = '${{ needs.version.outputs.ver }}'
+          $tag = "v$ver"
+          $files = @('release/latest.json') + @(Get-ChildItem 'release' -Filter '*.exe' | ForEach-Object { $_.FullName })
+          # 失败重跑时 release 可能已存在：--clobber 覆盖上传保持幂等。
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @files --clobber
+          } else {
+            # --target 锁定触发本次构建的提交：OSS 重试可能很久，期间分支若有新提交，
+            # 缺省会把 tag 打到未构建的代码上。
+            gh release create $tag @files --target $env:GITHUB_SHA --title $tag --notes "Rolling build $ver（OSS 镜像已同步）"
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'gh release failed' }

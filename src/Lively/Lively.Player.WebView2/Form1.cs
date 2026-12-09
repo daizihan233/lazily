@@ -1,4 +1,4 @@
-﻿using CommandLine;
+using CommandLine;
 using Lively.Common;
 using Lively.Common.Extensions;
 using Lively.Common.Helpers;
@@ -14,6 +14,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Text;
@@ -28,6 +29,8 @@ namespace Lively.Player.WebView2
         private WebView webView;
         private StartArgs startArgs;
         private bool isPaused = false;
+        // Set when navigation was cancelled by us (non-web scheme) rather than by the page.
+        private bool blockedNavigation = false;
         private bool isVideoStream = false;
         private int cefD3DRenderingSubProcessId;
 
@@ -150,6 +153,12 @@ namespace Lively.Player.WebView2
 
             // Defaults
             webView.CoreWebView2.IsMuted = startArgs.Volume == 0;
+            // WebView2 exposes no volume, only IsMuted, so the page has to be told the real level.
+            // The WE scene renderer treats a mount volume of 0 as "muted" and never unmutes on its
+            // own, which is why every imported scene played silently. Hand the level over before any
+            // page script runs, and keep applying it until the scene instance exists (pages built
+            // before this fix hardcode volume: 0 and only recover through setVolume).
+            await webView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(BuildVolumeScript());
             webView.CoreWebView2.Profile.PreferredColorScheme = startArgs.Theme.GetPreferredColorScheme();
             if (startArgs.Scale != null)
             {
@@ -196,6 +205,7 @@ namespace Lively.Player.WebView2
             }
 
             webView.CoreWebView2.ProcessFailed += CoreWebView2_ProcessFailed;
+            webView.CoreWebView2.NavigationStarting += CoreWebView2_NavigationStarting;
             webView.CoreWebView2.NewWindowRequested += CoreWebView2_NewWindowRequested;
             webView.CoreWebView2.DownloadStarting += CoreWebView2_DownloadStarting;
             webView.CoreWebView2.DocumentTitleChanged += CoreWebView2_DocumentTitleChanged;
@@ -247,7 +257,16 @@ namespace Lively.Player.WebView2
                 case WebPageType.local:
                     {
                         $"Opening local project: {startArgs.Url}".SendLog(SendToParent);
-                        webView.NavigateToLocalPath(startArgs.Url);
+                        // Imported Wallpaper Engine projects keep their assets in the Steam folder.
+                        if (WorkshopSourceExtensions.TryGetSourceDirectory(startArgs.Url, out var workshopSource))
+                        {
+                            $"Serving workshop assets from: {workshopSource}".SendLog(SendToParent);
+                            webView.NavigateToWorkshopProject(startArgs.Url, workshopSource);
+                        }
+                        else
+                        {
+                            webView.NavigateToLocalPath(startArgs.Url);
+                        }
                     }
                     break;
             }
@@ -275,6 +294,25 @@ namespace Lively.Player.WebView2
             e.Reason.ToString().SendError(SendToParent, "CoreWebView2 process failed");
         }
 
+        private void CoreWebView2_NavigationStarting(object sender, CoreWebView2NavigationStartingEventArgs e)
+        {
+            // A wallpaper page is untrusted content. WebView2 hands schemes it does not handle
+            // to the shell, so "location.href = 'steam://...'" would launch Steam itself.
+            // Only web navigation is allowed; anything else is dropped.
+            // http/https: the page's virtual host and remote assets.
+            // about/data/blob: in-page resources that never reach the shell.
+            if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) &&
+                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps ||
+                 uri.Scheme == "about" || uri.Scheme == "data" || uri.Scheme == "blob"))
+                return;
+
+            e.Cancel = true;
+            // Cancelling reports back as OperationCanceled; remember it so the completion
+            // handler does not log our own deliberate block as a page failure.
+            blockedNavigation = true;
+            $"Blocked non-web navigation: {e.Uri}".SendLog(SendToParent);
+        }
+
         private void CoreWebView2_NewWindowRequested(object sender, CoreWebView2NewWindowRequestedEventArgs e)
         {
             // Avoid popups.
@@ -282,7 +320,13 @@ namespace Lively.Player.WebView2
             {
                 e.Handled = true;
                 // Open new tab/window  hyperlink (target="_blank") in default browser.
-                LinkUtil.OpenBrowser(e.Uri);
+                // Only web links: a wallpaper page is untrusted content, and handing it a
+                // custom scheme such as steam:// would launch another application.
+                if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) &&
+                    (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+                {
+                    LinkUtil.OpenBrowser(uri);
+                }
             }
         }
 
@@ -299,6 +343,12 @@ namespace Lively.Player.WebView2
 
             if (!e.IsSuccess)
             {
+                if (blockedNavigation && e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled)
+                {
+                    blockedNavigation = false;
+                    return;
+                }
+
                 e.WebErrorStatus.ToString().SendError(SendToParent, "WebView navigation failed");
                 return;
             }
@@ -512,6 +562,7 @@ namespace Lively.Player.WebView2
                 case MessageType.cmd_volume:
                     var vc = (LivelyVolumeCmd)obj;
                     webView.CoreWebView2.IsMuted = vc.Volume == 0;
+                    await PushVolumeAsync(vc.Volume);
                     break;
                 case MessageType.cmd_screenshot:
                     var success = true;
@@ -612,6 +663,55 @@ namespace Lively.Player.WebView2
                     await webView.ExecuteScriptFunctionAsync("livelyCurrentTrack", JsonConvert.SerializeObject(nowPlayingService?.CurrentTrack, Formatting.Indented));
             }
             isPaused = false;
+        }
+
+        // This player targets an older framework than the core, so Math.Clamp is unavailable.
+        private static int ClampVolume(int volume) => volume < 0 ? 0 : (volume > 100 ? 100 : volume);
+
+        /// <summary>
+        /// Script installed before the page loads: records the level and, once the WE scene instance
+        /// appears, applies it. Scenes mounted at volume 0 come up muted and never recover by
+        /// themselves, and pages generated by older builds mount at 0 unconditionally.
+        /// </summary>
+        private string BuildVolumeScript()
+        {
+            var v = (ClampVolume(startArgs.Volume) / 100.0).ToString(CultureInfo.InvariantCulture);
+            return "window.__livelyVolume = " + v + ";" +
+                "(function(){" +
+                "  var apply = function(s){ try { if (s && s.setVolume) s.setVolume(window.__livelyVolume); } catch (e) {} };" +
+                "  var scene;" +
+                // The scene instance is published as window.__weScene once mount() resolves, which can take
+                // a while for a large scene.pkg. Trap the assignment instead of polling, so the level is
+                // applied exactly when the instance appears and no timer is left running.
+                "  try {" +
+                "    Object.defineProperty(window, '__weScene', {" +
+                "      configurable: true," +
+                "      get: function(){ return scene; }," +
+                "      set: function(s){ scene = s; apply(s); }" +
+                "    });" +
+                "  } catch (e) {}" +
+                "})();";
+        }
+
+        /// <summary>
+        /// Pushes the level into the page. CoreWebView2.IsMuted alone cannot unmute a scene sound
+        /// layer that the renderer created as muted.
+        /// </summary>
+        private async Task PushVolumeAsync(int volume)
+        {
+            try
+            {
+                var v = (ClampVolume(volume) / 100.0).ToString(CultureInfo.InvariantCulture);
+                await webView.ExecuteScriptAsync(
+                    "window.__livelyVolume = " + v + ";" +
+                    "if (window.__weScene && window.__weScene.setVolume) {" +
+                    "  try { window.__weScene.setVolume(" + v + "); } catch (e) {}" +
+                    "}");
+            }
+            catch (Exception ex)
+            {
+                ex.SendError(SendToParent);
+            }
         }
 
         private async Task RestoreLivelyProperties(string propertyPath)

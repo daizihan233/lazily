@@ -1298,4 +1298,45 @@ If still not working, close &amp; start Lively again/restart windows.
   <data name="RestartWallpaperAfterLockscreen.Header" xml:space="preserve">
     <value>Restart wallpaper when returning from lock screen</value>
   </data>
+
+  <!-- Workshop page -->
+  <data name="WorkshopSteamFolder.Text" xml:space="preserve"><value>Steam folder</value></data>
+  <data name="WorkshopSteamFolderBox.PlaceholderText" xml:space="preserve"><value>Auto-detected from the registry, or pick your Steam folder</value></data>
+  <data name="WorkshopBrowse.Content" xml:space="preserve"><value>Browse</value></data>
+  <data name="WorkshopScan.Content" xml:space="preserve"><value>Scan</value></data>
+  <data name="WorkshopTranscode.Header" xml:space="preserve"><value>Transcode on import</value></data>
+  <data name="WorkshopWidth.Header" xml:space="preserve"><value>Width</value></data>
+  <data name="WorkshopHeight.Header" xml:space="preserve"><value>Height</value></data>
+  <data name="WorkshopFps.Header" xml:space="preserve"><value>FPS</value></data>
+  <data name="WorkshopQuality.Header" xml:space="preserve"><value>Quality (CRF)</value></data>
+  <data name="WorkshopRenderScale.Header" xml:space="preserve"><value>Render scale</value></data>
+  <data name="WorkshopLowEndPreset.Content" xml:space="preserve"><value>Low-end preset</value></data>
+  <data name="WorkshopLowEndPresetTip.Content" xml:space="preserve"><value>1080p30 transcode, 0.75 render scale, 30fps cap</value></data>
+  <data name="WorkshopApplyExisting.Content" xml:space="preserve"><value>Apply to existing</value></data>
+  <data name="WorkshopApplyExistingTip.Content" xml:space="preserve"><value>Rewrite the render scale of wallpapers already imported and reload them</value></data>
+  <data name="WorkshopSearch.Text" xml:space="preserve"><value>Filter</value></data>
+  <data name="WorkshopSearchBox.PlaceholderText" xml:space="preserve"><value>Item id, workshop link or title (filters the local list / searches online)</value></data>
+  <data name="WorkshopApiKeyBox.PlaceholderText" xml:space="preserve"><value>Steam Web API key (optional)</value></data>
+  <data name="WorkshopSearchOnline.Content" xml:space="preserve"><value>Search online</value></data>
+  <data name="WorkshopRecommend.Content" xml:space="preserve"><value>Browse popular</value></data>
+  <data name="WorkshopLocal.Content" xml:space="preserve"><value>My library</value></data>
+  <data name="WorkshopDownloadId.Text" xml:space="preserve"><value>Download item id</value></data>
+  <data name="WorkshopDownloadIdBox.PlaceholderText" xml:space="preserve"><value>e.g. 3477054430</value></data>
+  <data name="WorkshopAccount.Text" xml:space="preserve"><value>Steam account</value></data>
+  <data name="WorkshopAccountBox.PlaceholderText" xml:space="preserve"><value>blank = anonymous</value></data>
+  <data name="WorkshopPassword.Text" xml:space="preserve"><value>Password</value></data>
+  <data name="WorkshopPasswordBox.PlaceholderText" xml:space="preserve"><value>first run only</value></data>
+  <data name="WorkshopDownload.Content" xml:space="preserve"><value>Download</value></data>
+  <data name="WorkshopImport.Content" xml:space="preserve"><value>Import</value></data>
+  <data name="WorkshopGuardCode.Text" xml:space="preserve"><value>Steam Guard code</value></data>
+  <data name="WorkshopGuardCodeBox.PlaceholderText" xml:space="preserve"><value>current code, if 2FA is on</value></data>
+  <data name="SteamLoginTitle.Text" xml:space="preserve"><value>Sign in to Steam</value></data>
+  <data name="SteamLoginDescription.Text" xml:space="preserve"><value>steamcmd needs to sign in once to download Wallpaper Engine items. The password and code are used for this download only and are never saved.</value></data>
+  <data name="SteamLoginAccount.Header" xml:space="preserve"><value>Steam account name</value></data>
+  <data name="SteamLoginAccount.PlaceholderText" xml:space="preserve"><value>your login name, not the display name</value></data>
+  <data name="SteamLoginPassword.Header" xml:space="preserve"><value>Password</value></data>
+  <data name="SteamLoginPassword.PlaceholderText" xml:space="preserve"><value>not stored</value></data>
+  <data name="SteamLoginGuard.Header" xml:space="preserve"><value>Steam Guard code</value></data>
+  <data name="SteamLoginGuard.PlaceholderText" xml:space="preserve"><value>leave blank if 2FA is off</value></data>
+  <data name="SteamLoginSignIn.Content" xml:space="preserve"><value>Sign in and download</value></data>
 </root>

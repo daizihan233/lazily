@@ -4,6 +4,7 @@
     {
         library,
         gallery,
+        workshop,
         appupdate,
         settingsGeneral,
         settingsPerformance,

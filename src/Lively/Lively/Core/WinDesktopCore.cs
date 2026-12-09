@@ -1,4 +1,4 @@
-﻿using Lively.Common;
+using Lively.Common;
 using Lively.Common.Com;
 using Lively.Common.Exceptions;
 using Lively.Common.Extensions;
@@ -643,8 +643,17 @@ namespace Lively.Core
         }
 
         readonly object layoutWriteLock = new object();
+        // Set while wallpapers are being restored from disk. Restoring calls SetWallpaperAsync,
+        // which raises WallpaperChanged and would persist the half-rebuilt list over the saved
+        // layout -- losing every screen that has not been restored yet.
+        private bool isRestoringLayout;
+        // Set while wallpapers are intentionally torn down because a fullscreen app is running.
+        // The list is empty on purpose then, and saving it would wipe the user's layout.
+        private bool isWallpaperMemoryReleased;
         private void SaveWallpaperLayout()
         {
+            if (isRestoringLayout || isWallpaperMemoryReleased)
+                return;
             lock (layoutWriteLock)
             {
                 userSettings.WallpaperLayout.Clear();
@@ -853,7 +862,10 @@ namespace Lively.Core
 
         private void RestoreWallpaper(List<WallpaperLayoutModel> wallpaperLayout)
         {
-            foreach (var layout in wallpaperLayout)
+            // Snapshot the list: this is the same instance as userSettings.WallpaperLayout and
+            // SetWallpaperAsync below fires SaveWallpaperLayout() -- enumerating it directly threw
+            // "Collection was modified" and the remaining screens never restored.
+            foreach (var layout in wallpaperLayout.ToList())
             {
                 LibraryModel libraryItem = null;
                 try
@@ -864,6 +876,9 @@ namespace Lively.Core
                 {
                     Logger.Info($"Skipping restoration of {layout.LivelyInfoPath} | {e.Message}");
                     wallpapersDisconnected.Remove(layout);
+                    // The wallpaper folder may have been deleted or detached (a workshop item can vanish);
+                    // CreateFromDirectory returned nothing, so there is no item to restore.
+                    continue;
                 }
 
                 var screen = displayManager.DisplayMonitors.FirstOrDefault(x => x.Equals(layout.Display));
@@ -890,6 +905,7 @@ namespace Lively.Core
         /// </summary>
         public void RestoreWallpaper()
         {
+            isRestoringLayout = true;
             try
             {
                 var wallpaperLayout = userSettings.WallpaperLayout;
@@ -910,6 +926,10 @@ namespace Lively.Core
             catch (Exception e)
             {
                 Logger.Error($"Failed to restore wallpaper: {e}");
+            }
+            finally
+            {
+                isRestoringLayout = false;
             }
         }
 
@@ -1273,6 +1293,20 @@ namespace Lively.Core
         {
             try
             {
+                // These two rebuild the wallpaper list itself, so they run before the loop
+                // instead of inside it.
+                switch (e.Action)
+                {
+                    case WallpaperControlAction.Close:
+                        isWallpaperMemoryReleased = true;
+                        CloseAllWallpapers();
+                        return;
+                    case WallpaperControlAction.Restore:
+                        isWallpaperMemoryReleased = false;
+                        RestoreWallpaper();
+                        return;
+                }
+
                 foreach (var wallpaper in Wallpapers)
                 {
                     // Skip if targeting specific display and this isn't it

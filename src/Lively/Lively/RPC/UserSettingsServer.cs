@@ -1,4 +1,4 @@
-﻿using Google.Protobuf.WellKnownTypes;
+using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Lively.Common.Services;
 using Lively.Core;
@@ -169,6 +169,15 @@ namespace Lively.RPC
             userSettings.Settings.UIMode = (LivelyGUIState)((int)req.LivelyGuiRendering);
             userSettings.Settings.WallpaperDir = req.WallpaperDir;
             userSettings.Settings.WallpaperDirMoveExistingWallpaperNewDir = req.WallpaperDirMoveExistingWallpaperNewDir;
+            userSettings.Settings.SteamInstallDirectory = req.SteamInstallDirectory;
+            userSettings.Settings.SteamAccountName = req.SteamAccountName;
+            userSettings.Settings.SteamApiKey = req.SteamApiKey;
+            userSettings.Settings.WorkshopTranscodeEnabled = req.WorkshopTranscodeEnabled;
+            userSettings.Settings.WorkshopTranscodeWidth = req.WorkshopTranscodeWidth;
+            userSettings.Settings.WorkshopTranscodeHeight = req.WorkshopTranscodeHeight;
+            userSettings.Settings.WorkshopTranscodeFps = req.WorkshopTranscodeFps;
+            userSettings.Settings.WorkshopTranscodeQuality = req.WorkshopTranscodeQuality;
+            userSettings.Settings.WorkshopRenderScale = req.WorkshopRenderScale;
             //userSettings.Settings.SysTrayIcon = req.SysTrayIcon;
             userSettings.Settings.WebDebugPort = req.WebDebugPort;
             userSettings.Settings.AutoDetectOnlineStreams = req.AutoDetectOnlineStreams;
@@ -176,6 +185,10 @@ namespace Lively.RPC
             userSettings.Settings.WallpaperBundleVersion = req.WallpaperBundleVersion;
             userSettings.Settings.AudioVolumeGlobal = req.AudioVolumeGlobal;
             userSettings.Settings.AudioOnlyOnDesktop = req.AudioOnlyOnDesktop;
+            // AudioMuted is owned by this core process: the tray menu toggles it here, and the UI
+            // caches a whole Settings snapshot at startup. Copying it back would let any UI save
+            // silently undo a mute applied from the tray since then (protobuf bool has no
+            // presence, so an unset field reads as false).
             userSettings.Settings.WallpaperScaling = (WallpaperScaler)req.WallpaperScaling;
             userSettings.Settings.CefDiskCache = req.CefDiskCache;
             userSettings.Settings.DebugMenu = req.DebugMenu;
@@ -284,6 +297,15 @@ namespace Lively.RPC
                 TileSize = settings.TileSize,
                 LivelyGuiRendering = (GuiMode)settings.UIMode,
                 WallpaperDir = settings.WallpaperDir,
+                SteamInstallDirectory = settings.SteamInstallDirectory ?? string.Empty,
+                SteamAccountName = settings.SteamAccountName ?? string.Empty,
+                SteamApiKey = settings.SteamApiKey ?? string.Empty,
+                WorkshopTranscodeEnabled = settings.WorkshopTranscodeEnabled,
+                WorkshopTranscodeWidth = settings.WorkshopTranscodeWidth,
+                WorkshopTranscodeHeight = settings.WorkshopTranscodeHeight,
+                WorkshopTranscodeFps = settings.WorkshopTranscodeFps,
+                WorkshopTranscodeQuality = settings.WorkshopTranscodeQuality,
+                WorkshopRenderScale = settings.WorkshopRenderScale,
                 WallpaperDirMoveExistingWallpaperNewDir = settings.WallpaperDirMoveExistingWallpaperNewDir,
                 SysTrayIcon = settings.SysTrayIcon,
                 WebDebugPort = settings.WebDebugPort,
@@ -292,6 +314,7 @@ namespace Lively.RPC
                 WallpaperBundleVersion = settings.WallpaperBundleVersion,
                 AudioVolumeGlobal = settings.AudioVolumeGlobal,
                 AudioOnlyOnDesktop = settings.AudioOnlyOnDesktop,
+                AudioMuted = settings.AudioMuted,
                 WallpaperScaling = (WallpaperScalerRule)settings.WallpaperScaling,
                 CefDiskCache = settings.CefDiskCache,
                 DebugMenu = settings.DebugMenu,

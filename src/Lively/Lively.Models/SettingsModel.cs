@@ -1,4 +1,4 @@
-﻿using Lively.Models.Enums;
+using Lively.Models.Enums;
 using System;
 using System.IO;
 
@@ -88,6 +88,11 @@ namespace Lively.Models
         /// </summary>
         public int AudioVolumeGlobal { get; set; }
         public bool AudioOnlyOnDesktop { get; set; }
+        /// <summary>
+        /// Global wallpaper mute, toggled from the tray icon.
+        /// Applied to the volume pushed to every player, so it wins over AudioVolumeGlobal.
+        /// </summary>
+        public bool AudioMuted { get; set; }
         public WallpaperScaler WallpaperScaling { get; set; }
         public bool CefDiskCache { get; set; }
         public bool DebugMenu { get; set; }
@@ -142,6 +147,31 @@ namespace Lively.Models
         public DisplayMonitor SelectedAudioOutputDisplay { get; set; }
         public bool IsRestartAfterLockscreen { get; set; }
         public bool IsWorkerWParent { get; set; }
+        /// <summary>
+        /// Optional user supplied Steam install directory. Takes priority over registry and
+        /// default locations, for portable/custom installs that cannot be auto-detected.
+        /// </summary>
+        public string SteamInstallDirectory { get; set; }
+
+        /// <summary>Steam account steamcmd signs in with; empty means anonymous.</summary>
+        public string SteamAccountName { get; set; }
+
+        /// <summary>Optional Steam Web API key; enables online workshop search.</summary>
+        public string SteamApiKey { get; set; }
+
+        /// <summary>Repack embedded videos at a lower resolution when importing a workshop scene.</summary>
+        public bool WorkshopTranscodeEnabled { get; set; }
+
+        public int WorkshopTranscodeWidth { get; set; }
+
+        public int WorkshopTranscodeHeight { get; set; }
+
+        public int WorkshopTranscodeFps { get; set; }
+
+        public int WorkshopTranscodeQuality { get; set; }
+
+        /// <summary>WebGL render scale for imported scenes, 0.5-1.0.</summary>
+        public double WorkshopRenderScale { get; set; }
 
         public SettingsModel()
         {
@@ -233,6 +263,16 @@ namespace Lively.Models
             DisplayAudioOutput = DisplayAudioMode.all;
             IsRestartAfterLockscreen = false;
             IsWorkerWParent = false;
+            SteamInstallDirectory = string.Empty;
+            SteamAccountName = string.Empty;
+            SteamApiKey = string.Empty;
+            WorkshopTranscodeEnabled = false;
+            // 720p30 is the cheap default: most integrated GPUs can composite it at 60fps.
+            WorkshopTranscodeWidth = 1280;
+            WorkshopTranscodeHeight = 720;
+            WorkshopTranscodeFps = 30;
+            WorkshopTranscodeQuality = 30;
+            WorkshopRenderScale = 1;
         }
     }
 }

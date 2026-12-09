@@ -87,9 +87,14 @@ namespace Lively.UI.WinUI.Views.Pages
             if (!args.IsUserInitiated)
                 return;
 
-            // Open hyperlinks in default browser
+            // Open hyperlinks in default browser. Release notes are remote content, so only
+            // web schemes are forwarded: a custom scheme would launch another application.
             args.Handled = true;
-            LinkUtil.OpenBrowser(args.Uri);
+            if (Uri.TryCreate(args.Uri, UriKind.Absolute, out var uri) &&
+                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            {
+                LinkUtil.OpenBrowser(uri);
+            }
         }
 
         private void WebView_NavigationStarting(WebView2 sender, Microsoft.Web.WebView2.Core.CoreWebView2NavigationStartingEventArgs args)

@@ -1,8 +1,8 @@
 ﻿; Inno Setup
 ; https://jrsoftware.org/isinfo.php
 
-#define MyAppName "Lively Wallpaper"
-#define MyAppVersion "2.2.1.4"
+#define MyAppName "Lazily"
+#define MyAppVersion "2.2.1.5"
 #define MyAppPublisher "rocksdanister"
 #define MyAppURL "https://github.com/rocksdanister/lively"
 #define MyAppExeName "Lively.exe"

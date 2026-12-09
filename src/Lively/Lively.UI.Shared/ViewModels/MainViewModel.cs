@@ -575,6 +575,7 @@ namespace Lively.UI.Shared.ViewModels
             return [
                 new() { Name = GetPageName(ContentPageType.library), Glyph = "\uE8A9", PageType = ContentPageType.library},
                 new() { Name = GetPageName(ContentPageType.gallery), Glyph = "\uE719", PageType = ContentPageType.gallery },
+                new() { Name = GetPageName(ContentPageType.workshop), Glyph = "\uE7B8", PageType = ContentPageType.workshop },
                 new()
                 {
                     Name = GetPageName(ContentPageType.appupdate),
@@ -593,12 +594,21 @@ namespace Lively.UI.Shared.ViewModels
 
         private string GetSearchPlaceholderText() => i18n.GetString("SearchBox/PlaceholderText");
 
+        /// <summary>ResourceLoader returns an empty string for unknown keys, so null-checking is not enough.</summary>
+        private string LookupOrFallback(string key, string fallback)
+        {
+            var value = i18n.GetString(key);
+            return string.IsNullOrWhiteSpace(value) ? fallback : value;
+        }
+
         private string GetPageName(ContentPageType pageType)
         {
             return pageType switch
             {
                 ContentPageType.library => i18n.GetString("TitleLibrary"),
                 ContentPageType.gallery => i18n.GetString("TitleGallery"),
+                // Most locales do not ship a translated string yet; fall back so the menu is never blank.
+                ContentPageType.workshop => LookupOrFallback("TitleWorkshop", "Workshop"),
                 ContentPageType.appupdate => i18n.GetString("TitleUpdates"),
                 ContentPageType.settingsGeneral => i18n.GetString("TitleGeneral"),
                 ContentPageType.settingsPerformance => i18n.GetString("TitlePerformance"),

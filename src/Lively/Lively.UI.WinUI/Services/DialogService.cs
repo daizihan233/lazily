@@ -1,4 +1,4 @@
-﻿using Lively.Common;
+using Lively.Common;
 using Lively.Common.Services;
 using Lively.Models;
 using Lively.Models.Enums;
@@ -484,6 +484,55 @@ namespace Lively.UI.WinUI.Services
                 XamlRoot = App.Services.GetRequiredService<MainWindow>().Content.XamlRoot,
             };
             return folderView.Data.Count == 1 || await dlg.ShowAsyncQueue() == ContentDialogResult.Primary;
+        }
+
+        public async Task<SteamLoginInfo> ShowSteamLoginDialogAsync(string accountName)
+        {
+            var account = new TextBox()
+            {
+                Header = i18n.GetString("SteamLoginAccount/Header"),
+                Text = accountName ?? string.Empty,
+                PlaceholderText = i18n.GetString("SteamLoginAccount/PlaceholderText"),
+            };
+            var password = new PasswordBox()
+            {
+                Header = i18n.GetString("SteamLoginPassword/Header"),
+                PlaceholderText = i18n.GetString("SteamLoginPassword/PlaceholderText"),
+            };
+            var guard = new TextBox()
+            {
+                Header = i18n.GetString("SteamLoginGuard/Header"),
+                PlaceholderText = i18n.GetString("SteamLoginGuard/PlaceholderText"),
+            };
+            var panel = new StackPanel() { Spacing = 12, MinWidth = 320 };
+            panel.Children.Add(new TextBlock()
+            {
+                Text = i18n.GetString("SteamLoginDescription/Text"),
+                TextWrapping = TextWrapping.Wrap,
+            });
+            panel.Children.Add(account);
+            panel.Children.Add(password);
+            panel.Children.Add(guard);
+
+            var dialog = new ContentDialog()
+            {
+                Title = i18n.GetString("SteamLoginTitle/Text"),
+                Content = panel,
+                PrimaryButtonText = i18n.GetString("SteamLoginSignIn/Content"),
+                SecondaryButtonText = i18n.GetString("Cancel/Content"),
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = App.Services.GetRequiredService<MainWindow>().Content.XamlRoot,
+            };
+
+            var result = await dialog.ShowAsyncQueue();
+            if (result != ContentDialogResult.Primary)
+                return null;
+            return new SteamLoginInfo()
+            {
+                AccountName = (account.Text ?? string.Empty).Trim(),
+                Password = password.Password ?? string.Empty,
+                GuardCode = (guard.Text ?? string.Empty).Trim(),
+            };
         }
 
         public async Task<bool> ShowConfirmationDialogAsync(string message)

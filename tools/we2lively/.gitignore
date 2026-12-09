@@ -1,0 +1,4 @@
+# 随包二进制：由构建机本地放置，不入库
+# Lively.UI.WinUI.csproj 按条件把它们复制到输出目录的 plugins/ 下。
+bin/
+steamcmd/

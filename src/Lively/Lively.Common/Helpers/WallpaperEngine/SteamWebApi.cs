@@ -1,0 +1,193 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net.Http;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
+
+namespace Lively.Common.Helpers.WallpaperEngine
+{
+    /// <summary>
+    /// Optional online workshop browsing. Steam's public search endpoint requires a personal
+    /// Web API key, so this is disabled until the user pastes one in settings.
+    /// </summary>
+    public static class SteamWebApi
+    {
+        private static readonly HttpClient http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+
+        public const string SearchEndpoint = "https://api.steampowered.com/IPublishedFileService/QueryFiles/v1/";
+
+
+        public const string DetailsEndpoint = "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/";
+
+        /// <summary>
+        /// Public workshop browse page. Rendering it needs no API key, so title search falls back
+        /// to scraping item ids out of the HTML and filling the metadata in through the keyless
+        /// details endpoint.
+        /// </summary>
+        public const string BrowseEndpoint = "https://steamcommunity.com/workshop/browse/";
+
+        private static readonly Regex BrowseItemId = new Regex(
+            @"sharedfiles/filedetails/\?id=(\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        /// <summary>
+        /// Fills in title, preview and size for known ids. Unlike search this endpoint needs no
+        /// API key, so subscriptions that were never downloaded can show real metadata.
+        /// Returns the resolved items keyed by id; unknown ids are simply absent.
+        /// </summary>
+        public static async Task<Dictionary<string, SteamLibrary.WorkshopItem>> GetDetailsAsync(IEnumerable<string> ids)
+        {
+            var result = new Dictionary<string, SteamLibrary.WorkshopItem>(StringComparer.OrdinalIgnoreCase);
+            var unique = new List<string>();
+            foreach (var id in ids)
+                if (!string.IsNullOrWhiteSpace(id) && !unique.Contains(id))
+                    unique.Add(id);
+            // The endpoint accepts a batch; keep it small enough to stay under URL/form limits.
+            for (var offset = 0; offset < unique.Count; offset += 50)
+            {
+                var batch = unique.GetRange(offset, Math.Min(50, unique.Count - offset));
+                var form = new List<KeyValuePair<string, string>>
+                {
+                    new KeyValuePair<string, string>("itemcount", batch.Count.ToString()),
+                };
+                for (var i = 0; i < batch.Count; i++)
+                    form.Add(new KeyValuePair<string, string>("publishedfileids[" + i + "]", batch[i]));
+
+                try
+                {
+                    using (var content = new FormUrlEncodedContent(form))
+                    using (var response = await http.PostAsync(DetailsEndpoint, content))
+                    {
+                        if (!response.IsSuccessStatusCode)
+                            continue;
+                        var details = JObject.Parse(await response.Content.ReadAsStringAsync())
+                            ["response"]?["publishedfiledetails"] as JArray;
+                        if (details == null)
+                            continue;
+                        foreach (var entry in details)
+                        {
+                            var id = (string)entry["publishedfileid"];
+                            if (string.IsNullOrEmpty(id) || (int?)entry["result"] != 1)
+                                continue;
+                            result[id] = new SteamLibrary.WorkshopItem
+                            {
+                                Id = id,
+                                Title = (string)entry["title"] ?? id,
+                                PreviewFile = (string)entry["preview_url"],
+                                SizeBytes = (long?)entry["file_size"] ?? 0,
+                                // No local copy until it is downloaded.
+                                Directory = null,
+                            };
+                        }
+                    }
+                }
+                catch
+                {
+                    // Network trouble must not break the local listing; ids stay unresolved.
+                }
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Search Wallpaper Engine workshop items. Returns null when the call fails so the caller
+        /// can distinguish "no results" from "not available".
+        /// </summary>
+        public static async Task<List<SteamLibrary.WorkshopItem>> SearchAsync(string apiKey, string query, int page = 1, int pageSize = 30)
+        {
+            if (string.IsNullOrWhiteSpace(apiKey))
+                return null;
+            try
+            {
+                var url = SearchEndpoint +
+                    "?key=" + Uri.EscapeDataString(apiKey.Trim()) +
+                    "&query_type=1" +
+                    "&page=" + page +
+                    "&numperpage=" + pageSize +
+                    "&creator_appid=" + SteamLibrary.WallpaperEngineAppId +
+                    "&appid=" + SteamLibrary.WallpaperEngineAppId +
+                    "&filetype=0" +
+                    "&return_short_description=true" +
+                    "&return_previews=true" +
+                    "&return_metadata=true" +
+                    (string.IsNullOrWhiteSpace(query) ? string.Empty : "&search_text=" + Uri.EscapeDataString(query.Trim()));
+
+                var json = await http.GetStringAsync(url);
+                var details = JObject.Parse(json)["response"]?["publishedfiledetails"] as JArray;
+                var results = new List<SteamLibrary.WorkshopItem>();
+                if (details == null)
+                    return results;
+
+                foreach (var entry in details)
+                {
+                    var id = (string)entry["publishedfileid"];
+                    if (string.IsNullOrEmpty(id))
+                        continue;
+                    var fileName = (string)entry["filename"];
+                    var item = new SteamLibrary.WorkshopItem
+                    {
+                        Id = id,
+                        Title = (string)entry["title"] ?? id,
+                        ProjectFile = fileName,
+                        PreviewFile = (string)entry["preview_url"],
+                        SizeBytes = (long?)entry["file_size"] ?? 0,
+                        // No local folder until it is downloaded.
+                        Directory = null,
+                        LibraryRoot = null,
+                    };
+                    item.Kind = SteamLibrary.Classify(item);
+                    if (item.Kind == "unknown")
+                        item.Kind = "scene"; // most WE workshop items are scenes; download resolves the truth
+                    results.Add(item);
+                }
+                return results;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Searches the public workshop page, which needs no API key, then hydrates title,
+        /// preview and size through the keyless details endpoint. Returns null when the page
+        /// cannot be read so the caller can report a real failure instead of "no results".
+        /// An empty query browses the trending list instead of searching, so the page can show
+        /// recommendations without the user typing anything.
+        /// </summary>
+        public static async Task<List<SteamLibrary.WorkshopItem>> SearchByTitleAsync(string query, int page = 1)
+        {
+            var text = (query ?? string.Empty).Trim();
+            try
+            {
+                var url = BrowseEndpoint +
+                    "?appid=" + SteamLibrary.WallpaperEngineAppId +
+                    (text.Length == 0 ? string.Empty : "&searchtext=" + Uri.EscapeDataString(text)) +
+                    "&browsesort=trend&section=readytouseitems&p=" + Math.Max(1, page);
+                var html = await http.GetStringAsync(url);
+                var ids = new List<string>();
+                foreach (Match match in BrowseItemId.Matches(html))
+                    if (!ids.Contains(match.Groups[1].Value))
+                        ids.Add(match.Groups[1].Value);
+                if (ids.Count == 0)
+                    return new List<SteamLibrary.WorkshopItem>();
+
+                var details = await GetDetailsAsync(ids);
+                var results = new List<SteamLibrary.WorkshopItem>();
+                foreach (var id in ids)
+                {
+                    if (!details.TryGetValue(id, out var item))
+                        continue;
+                    item.Kind = "scene"; // the real type resolves once the item is downloaded
+                    results.Add(item);
+                }
+                return results;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+    }
+}

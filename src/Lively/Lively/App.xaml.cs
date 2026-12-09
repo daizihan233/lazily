@@ -330,7 +330,7 @@ namespace Lively
                 if (!Services.GetRequiredService<IRunnerService>().IsVisibleUI)
                 {
                     Services.GetRequiredService<ISystray>().ShowBalloonNotification(4000,
-                        "Lively Wallpaper",
+                        Constants.ApplicationType.DisplayName,
                         Lively.Properties.Resources.TextUpdateAvailable);
                 }
             }));

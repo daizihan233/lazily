@@ -439,6 +439,9 @@ If still not working, close &amp; start Lively again/restart windows.
   <data name="TextPauseWallpapers" xml:space="preserve">
     <value>Pause Wallpapers</value>
   </data>
+  <data name="TextMuteWallpapers" xml:space="preserve">
+    <value>Mute Wallpapers</value>
+  </data>
   <data name="TextPerformanceKill.Content" xml:space="preserve">
     <value>Kill</value>
   </data>
