@@ -299,10 +299,13 @@ namespace Lively.UI.Shared.ViewModels
             // dark scenes; 26 stays above 89 while costing ~1.2 MB per clip and the same encode
             // time. A 1080p source behaves the same way (CRF 30 = 94.1, 26 = 95.2).
             TranscodeQuality = 26;
-            RenderScale = 0.75;
+            // Full render scale. Downscaling the WebGL canvas was measured at VMAF 70 (32.7 dB
+            // PSNR) on detailed content, which is visible softening rather than the free win it
+            // looks like; the transcode target already carries the low-end savings.
+            RenderScale = 1;
             // Persist immediately: a preset that vanishes on restart is worse than no preset.
             await SaveTranscodeSettingsAsync();
-            StatusText = "Low-end preset applied: 1080p30 transcode, 0.75 render scale.";
+            StatusText = "Low-end preset applied: 1080p30 transcode, full render scale.";
         }
 
         /// <summary>Writes the current transcode/render controls into the settings file.</summary>
