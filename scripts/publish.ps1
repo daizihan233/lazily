@@ -122,7 +122,11 @@ function Get-ProjectOutput([string]$project, [string]$tfmPattern) {
 
 # A running build holds Lively.exe/mpv.exe open, which makes robocopy fail halfway and
 # leaves a mixed folder. Catch it up front with an actionable message instead.
-$running = @(Get-Process -Name 'Lively','Lively.UI.WinUI','Lively.Player.WebView2','mpv' -ErrorAction SilentlyContinue)
+# Only a process running FROM the output folder actually holds these files open. A separate
+# installed copy (e.g. D:\Lazily) can keep running while a new build is assembled elsewhere.
+$outputFull = [System.IO.Path]::GetFullPath($Output).TrimEnd('\') + '\'
+$running = @(Get-Process -Name 'Lively','Lively.UI.WinUI','Lively.Player.WebView2','mpv' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path.StartsWith($outputFull, [System.StringComparison]::OrdinalIgnoreCase) })
 if ($running.Count -gt 0) {
     throw ("close the published app first (still running: " +
         (($running | ForEach-Object { $_.ProcessName } | Select-Object -Unique) -join ', ') + ")")

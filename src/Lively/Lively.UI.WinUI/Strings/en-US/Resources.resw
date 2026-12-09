@@ -1339,4 +1339,8 @@ If still not working, close &amp; start Lively again/restart windows.
   <data name="SteamLoginGuard.Header" xml:space="preserve"><value>Steam Guard code</value></data>
   <data name="SteamLoginGuard.PlaceholderText" xml:space="preserve"><value>leave blank if 2FA is off</value></data>
   <data name="SteamLoginSignIn.Content" xml:space="preserve"><value>Sign in and download</value></data>
+  <data name="WorkshopShowDetails.Content" xml:space="preserve"><value>Show details</value></data>
+  <data name="WorkshopSort.Content" xml:space="preserve"><value>Sort: trend / top</value></data>
+  <data name="WorkshopPrevPage.Content" xml:space="preserve"><value>Previous page</value></data>
+  <data name="WorkshopNextPage.Content" xml:space="preserve"><value>Next page</value></data>
 </root>

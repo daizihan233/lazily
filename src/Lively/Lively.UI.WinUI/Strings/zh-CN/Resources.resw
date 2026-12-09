@@ -1343,4 +1343,8 @@ Grid 网格：利用网格算法更精准地确定暂停时机</value>
   <data name="SteamLoginGuard.Header" xml:space="preserve"><value>Steam 令牌验证码</value></data>
   <data name="SteamLoginGuard.PlaceholderText" xml:space="preserve"><value>未开两步验证可留空</value></data>
   <data name="SteamLoginSignIn.Content" xml:space="preserve"><value>登录并下载</value></data>
+  <data name="WorkshopShowDetails.Content" xml:space="preserve"><value>显示详细输出</value></data>
+  <data name="WorkshopSort.Content" xml:space="preserve"><value>排序：热门 / 好评</value></data>
+  <data name="WorkshopPrevPage.Content" xml:space="preserve"><value>上一页</value></data>
+  <data name="WorkshopNextPage.Content" xml:space="preserve"><value>下一页</value></data>
 </root>

@@ -156,7 +156,8 @@ namespace Lively.Common.Helpers.WallpaperEngine
         /// An empty query browses the trending list instead of searching, so the page can show
         /// recommendations without the user typing anything.
         /// </summary>
-        public static async Task<List<SteamLibrary.WorkshopItem>> SearchByTitleAsync(string query, int page = 1)
+        public static async Task<List<SteamLibrary.WorkshopItem>> SearchByTitleAsync(string query, int page = 1,
+            string browseSort = "trend")
         {
             var text = (query ?? string.Empty).Trim();
             try
@@ -164,7 +165,8 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 var url = BrowseEndpoint +
                     "?appid=" + SteamLibrary.WallpaperEngineAppId +
                     (text.Length == 0 ? string.Empty : "&searchtext=" + Uri.EscapeDataString(text)) +
-                    "&browsesort=trend&section=readytouseitems&p=" + Math.Max(1, page);
+                    "&browsesort=" + Uri.EscapeDataString(string.IsNullOrWhiteSpace(browseSort) ? "trend" : browseSort) +
+                    "&section=readytouseitems&p=" + Math.Max(1, page);
                 var html = await http.GetStringAsync(url);
                 var ids = new List<string>();
                 foreach (Match match in BrowseItemId.Matches(html))

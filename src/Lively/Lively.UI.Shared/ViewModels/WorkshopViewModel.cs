@@ -100,6 +100,21 @@ namespace Lively.UI.Shared.ViewModels
         [ObservableProperty]
         private string searchText = string.Empty;
 
+        /// <summary>1-based page of the current online result set; 0 while showing local items.</summary>
+        [ObservableProperty]
+        private int onlinePage;
+
+        /// <summary>False while on page 1, so the previous button can be disabled.</summary>
+        public bool CanGoPreviousPage => onlinePage > 1;
+
+        /// <summary>True when the last fetch returned a full page, so a next page likely exists.</summary>
+        [ObservableProperty]
+        private bool canGoNextPage;
+
+        /// <summary>Sort order used for browsing and searching online: trend or toprated.</summary>
+        [ObservableProperty]
+        private string browseSort = "trend";
+
         /// <summary>
         /// Narrows the visible list to what the user typed. Runs only over rows already listed,
         /// so it needs no network and no Steam Web API key.
@@ -165,6 +180,10 @@ namespace Lively.UI.Shared.ViewModels
             // the list looks empty and there is no way back.
             SearchText = string.Empty;
             itemsAreOnline = false;
+            // Paging only describes an online result set; the local list is not paged.
+            OnlinePage = 0;
+            CanGoNextPage = false;
+            OnPropertyChanged(nameof(CanGoPreviousPage));
             IsBusy = true;
             StatusText = "Scanning Steam libraries...";
             try
@@ -384,7 +403,7 @@ namespace Lively.UI.Shared.ViewModels
                     Fps = (int)Math.Clamp(TranscodeFps, 10, 120),
                     Quality = (int)Math.Clamp(TranscodeQuality, 16, 40),
                     RenderDpr = Math.Clamp(RenderScale, 0.5, 1),
-                    Log = line => dispatcher.TryEnqueue(() => model.ProgressText = line),
+                    Log = line => dispatcher.TryEnqueue(() => model.AppendLog(line)),
                 };
 
                 // ConvertAsync is async but its real work is synchronous: copying multi-hundred-megabyte
@@ -453,15 +472,52 @@ namespace Lively.UI.Shared.ViewModels
                 await userSettings.SaveAsync<SettingsModel>();
             }
 
+            await FetchOnlinePageAsync(text, 1);
+        }
+
+        /// <summary>Shows the next page of the last online query, keeping the same text and sort.</summary>
+        [RelayCommand]
+        private async Task NextPageAsync()
+        {
+            if (!CanGoNextPage)
+                return;
+            await FetchOnlinePageAsync((SearchText ?? string.Empty).Trim(), OnlinePage + 1);
+        }
+
+        /// <summary>Shows the previous page of the last online query.</summary>
+        [RelayCommand]
+        private async Task PreviousPageAsync()
+        {
+            if (!CanGoPreviousPage)
+                return;
+            await FetchOnlinePageAsync((SearchText ?? string.Empty).Trim(), OnlinePage - 1);
+        }
+
+        /// <summary>Re-fetches the current page with a different sort order.</summary>
+        [RelayCommand]
+        private async Task ToggleSortAsync()
+        {
+            BrowseSort = BrowseSort == "trend" ? "toprated" : "trend";
+            await FetchOnlinePageAsync((SearchText ?? string.Empty).Trim(), 1);
+        }
+
+        /// <summary>
+        /// Loads one page of online results. Paging is explicit rather than infinite scrolling:
+        /// the browse page returns a fixed 30 items per page and its HTML carries no reliable
+        /// total, so a full page is treated as "another page probably exists".
+        /// </summary>
+        private async Task FetchOnlinePageAsync(string text, int page)
+        {
+            var key = (SteamApiKey ?? string.Empty).Trim();
             IsBusy = true;
-            StatusText = "Searching the workshop...";
+            StatusText = page > 1 ? "Loading page " + page + "..." : "Searching the workshop...";
             try
             {
                 // The published-file API returns richer data, so prefer it when a key exists;
                 // otherwise fall back to the keyless browse page.
                 var results = key.Length != 0
-                    ? await SteamWebApi.SearchAsync(key, text)
-                    : await SteamWebApi.SearchByTitleAsync(text);
+                    ? await SteamWebApi.SearchAsync(key, text, page)
+                    : await SteamWebApi.SearchByTitleAsync(text, page, BrowseSort);
                 if (results == null)
                 {
                     StatusText = "Search failed. Check network access to steamcommunity.com.";
@@ -478,10 +534,17 @@ namespace Lively.UI.Shared.ViewModels
                         Items.Add(new WorkshopItemModel(item));
                     HasItems = Items.Count > 0;
                 });
+                OnlinePage = page;
+                OnPropertyChanged(nameof(CanGoPreviousPage));
+                // The browse page is a fixed 30 per page; a short page is the last one.
+                CanGoNextPage = results.Count >= 30;
                 StatusText = results.Count == 0
-                    ? "No results. Use My library to go back to the local list."
-                    : "Found " + results.Count + " workshop item(s) online. Import downloads the item first. " +
-                      "Search online again to refine, or My library to go back to the local list.";
+                    ? (page > 1
+                        ? "No more results. This was the last page."
+                        : "No results. Use My library to go back to the local list.")
+                    : "Page " + page + " - " + results.Count + " workshop item(s) online (" +
+                      (BrowseSort == "trend" ? "trending" : "top rated") +
+                      "). Import downloads the item first; My library goes back to local items.";
             }
             catch (Exception e)
             {
@@ -618,7 +681,7 @@ namespace Lively.UI.Shared.ViewModels
         private async Task<SteamLibrary.WorkshopItem> DownloadItemAsync(string id, WorkshopItemModel progress)
         {
             var report = progress != null
-                ? (Action<string>)(line => dispatcher.TryEnqueue(() => { progress.ProgressText = line; StatusText = line; }))
+                ? (Action<string>)(line => dispatcher.TryEnqueue(() => { progress.AppendLog(line); StatusText = line; }))
                 : (line => dispatcher.TryEnqueue(() => StatusText = line));
 
             var steamCmdPath = SteamCmd.FindSteamCmd();
@@ -767,5 +830,26 @@ namespace Lively.UI.Shared.ViewModels
 
         [ObservableProperty]
         private string progressText;
+
+        /// <summary>
+        /// Every line reported while this item is being downloaded/converted, newest last.
+        /// ProgressText alone only ever shows the current step, which is not enough to tell
+        /// whether a long import is still moving or which file it is on.
+        /// </summary>
+        [ObservableProperty]
+        private string logText = string.Empty;
+
+        /// <summary>Whether the detail log under this row is expanded.</summary>
+        [ObservableProperty]
+        private bool isLogExpanded;
+
+        /// <summary>Appends one line to the expandable log and mirrors it into the summary line.</summary>
+        public void AppendLog(string line)
+        {
+            if (string.IsNullOrWhiteSpace(line))
+                return;
+            ProgressText = line;
+            LogText = string.IsNullOrEmpty(LogText) ? line : LogText + Environment.NewLine + line;
+        }
     }
 }

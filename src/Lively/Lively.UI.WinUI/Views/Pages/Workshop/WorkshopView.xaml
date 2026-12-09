@@ -14,6 +14,8 @@
     <Page.Resources>
         <customconverters:UriToBitmapImageConverter x:Key="PreviewConverter" />
         <converters:BoolNegationConverter x:Key="BoolNegationConverter" />
+        <customconverters:BooleanToVisibilityConverter x:Key="BoolToVisibilityConverter" />
+        <converters:StringVisibilityConverter x:Key="StringVisibilityConverter" />
     </Page.Resources>
 
     <Grid Padding="24" RowSpacing="12">
@@ -132,6 +134,17 @@
             <Button
                 x:Uid="WorkshopLocal"
                 Command="{Binding ScanCommand}" />
+            <Button
+                x:Uid="WorkshopSort"
+                Command="{Binding ToggleSortCommand}" />
+            <Button
+                x:Uid="WorkshopPrevPage"
+                Command="{Binding PreviousPageCommand}"
+                IsEnabled="{Binding CanGoPreviousPage, Mode=OneWay}" />
+            <Button
+                x:Uid="WorkshopNextPage"
+                Command="{Binding NextPageCommand}"
+                IsEnabled="{Binding CanGoNextPage, Mode=OneWay}" />
         </controls:WrapPanel>
 
         <!--  Download a new workshop item; Steam sign-in is asked for in a popup when needed  -->
@@ -204,6 +217,25 @@
                                 Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"
                                 Style="{ThemeResource CaptionTextBlockStyle}"
                                 Text="{Binding ProgressText}" />
+                            <!--  Detailed output, collapsed until asked for: the single line above
+                                  only shows the current step, so a slow download/convert was
+                                  indistinguishable from a stuck one.  -->
+                            <ToggleButton
+                                x:Uid="WorkshopShowDetails"
+                                HorizontalAlignment="Left"
+                                IsChecked="{Binding IsLogExpanded, Mode=TwoWay}"
+                                Visibility="{Binding LogText, Converter={StaticResource StringVisibilityConverter}}" />
+                            <ScrollViewer
+                                MaxHeight="180"
+                                Visibility="{Binding IsLogExpanded, Converter={StaticResource BoolToVisibilityConverter}}"
+                                VerticalScrollBarVisibility="Auto">
+                                <TextBlock
+                                    FontFamily="Consolas"
+                                    IsTextSelectionEnabled="True"
+                                    Style="{ThemeResource CaptionTextBlockStyle}"
+                                    Text="{Binding LogText}"
+                                    TextWrapping="Wrap" />
+                            </ScrollViewer>
                         </StackPanel>
 
                         <StackPanel
