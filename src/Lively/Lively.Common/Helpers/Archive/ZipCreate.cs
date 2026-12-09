@@ -1,5 +1,6 @@
-﻿using ICSharpCode.SharpZipLib.Core;
+using ICSharpCode.SharpZipLib.Core;
 using ICSharpCode.SharpZipLib.Zip;
+using Lively.Common.Helpers.Files;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -32,7 +33,9 @@ namespace Lively.Common.Helpers.Archive
                 {
                     var folder = folders[i];
                     int folderOffset = folder.Length + (folder.EndsWith("\\") ? 0 : 1);
-                    var files = Directory.GetFiles(folder, "*.*", SearchOption.AllDirectories);
+                    // Never follow junctions: exports of workshop imports would otherwise walk into
+                    // the Steam library and fail with Win32 448 (untrusted mount point).
+                    var files = FileUtil.GetFilesWithoutLinks(folder).ToArray();
                     for (int j = 0; j < files.Length; j++)
                     {
                         var file = files[j];

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -262,16 +262,62 @@ namespace Lively.Common.Helpers.Files
             }
         }
 
+        /// <summary>
+        /// Enumerates every file below <paramref name="path"/> without following directory
+        /// reparse points (junctions/symlinks).
+        ///
+        /// Imported workshop wallpapers keep their assets behind a junction into the steamcmd
+        /// folder on another volume. Walking through it makes Win32 fail the whole call with
+        /// ERROR_UNTRUSTED_MOUNT_POINT (448, "the path contains an untrusted mount point"), and
+        /// because Directory.GetFiles(AllDirectories) aborts on the first such entry the caller
+        /// ends up with no files at all. Descending into a link is also the wrong thing to do:
+        /// it would double-count the Steam library that the link already points at.
+        /// </summary>
+        public static List<string> GetFilesWithoutLinks(string path)
+        {
+            var files = new List<string>();
+            var pending = new Stack<string>();
+            pending.Push(path);
+            while (pending.Count > 0)
+            {
+                var current = pending.Pop();
+                DirectoryInfo info;
+                try { info = new DirectoryInfo(current); }
+                catch { continue; }
+                // Read the flag before touching children: a link may point at a missing or
+                // guarded target, and enumerating it throws instead of reporting empty.
+                if (info.Exists && (info.Attributes & FileAttributes.ReparsePoint) != 0)
+                    continue;
+                try
+                {
+                    foreach (var file in info.GetFiles())
+                        files.Add(file.FullName);
+                }
+                catch { }
+                try
+                {
+                    foreach (var dir in info.GetDirectories())
+                        pending.Push(dir.FullName);
+                }
+                catch { }
+            }
+            return files;
+        }
+
         //ref: https://docs.microsoft.com/en-us/dotnet/standard/parallel-programming/how-to-write-a-simple-parallel-for-loop
         public static long GetDirectorySize(string path)
         {
             long totalSize = 0;
-            var files = Directory.GetFiles(path, "*", SearchOption.AllDirectories);
-            Parallel.For(0, files.Length,
+            var files = GetFilesWithoutLinks(path);
+            Parallel.For(0, files.Count,
                          index => {
-                             FileInfo fi = new FileInfo(files[index]);
-                             long size = fi.Length;
-                             Interlocked.Add(ref totalSize, size);
+                             try
+                             {
+                                 FileInfo fi = new FileInfo(files[index]);
+                                 long size = fi.Length;
+                                 Interlocked.Add(ref totalSize, size);
+                             }
+                             catch { }
                          });
             return totalSize;
         }

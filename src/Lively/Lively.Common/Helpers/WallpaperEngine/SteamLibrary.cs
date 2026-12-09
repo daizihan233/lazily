@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using Lively.Common.Helpers.Files;
 using Microsoft.Win32;
 using Newtonsoft.Json;
 
@@ -346,7 +347,7 @@ namespace Lively.Common.Helpers.WallpaperEngine
             long total = 0;
             try
             {
-                foreach (var file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+                foreach (var file in FileUtil.GetFilesWithoutLinks(folder))
                 {
                     try { total += new FileInfo(file).Length; }
                     catch { }

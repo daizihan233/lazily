@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.WinUI.Collections;
 using Lively.Common;
@@ -369,7 +369,10 @@ namespace Lively.UI.Shared.ViewModels
                         }
                         else
                         {
-                            files.AddRange(Directory.GetFiles(Directory.GetParent(libraryItem.FilePath).ToString(), "*.*", SearchOption.AllDirectories));
+                            // Walk without following junctions: a workshop import may still keep its
+                            // assets behind a link into the Steam library, and descending into it fails
+                            // the whole enumeration with Win32 448 (untrusted mount point).
+                            files.AddRange(FileUtil.GetFilesWithoutLinks(Directory.GetParent(libraryItem.FilePath).ToString()));
                         }
 
                         LivelyInfoModel info = new LivelyInfoModel(libraryItem.LivelyInfo)

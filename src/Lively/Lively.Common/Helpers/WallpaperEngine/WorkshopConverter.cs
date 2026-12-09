@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Lively.Common.Helpers.Files;
 using Lively.Models;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -105,18 +106,16 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 }
                 else
                 {
-                    // Video wallpapers are opened by the media player through the filesystem,
-                    // so a junction is fine and avoids copying large files.
-                    var link = Path.Combine(folder, "src");
-                    LinkDirectory(link, item.Directory);
+                    // Copy instead of linking. A junction into the steamcmd folder on another
+                    // volume is what broke these wallpapers: the media player refused the file
+                    // ("Invalid argument") and any directory walk over it failed with Win32 448
+                    // (untrusted mount point). A real copy also survives Steam pruning the
+                    // workshop cache, which the link did not.
+                    var dataDir = Path.Combine(folder, "src");
+                    CopyWorkshopFiles(item.Directory, dataDir);
                     info.FileName = "src/" + item.ProjectFile.Replace('\\', '/');
-                    // A leftover transcode directory may not contain the expected file name;
-                    // rebuild the link so the entry path is always valid.
                     if (!File.Exists(Path.Combine(folder, info.FileName.Replace('/', Path.DirectorySeparatorChar))))
-                    {
-                        try { if (Directory.Exists(link)) Directory.Delete(link, true); } catch { }
-                        LinkDirectory(link, item.Directory);
-                    }
+                        throw new InvalidOperationException("Video file missing after import: " + item.ProjectFile);
                 }
             }
             else if (item.Kind == "web")
@@ -181,8 +180,9 @@ namespace Lively.Common.Helpers.WallpaperEngine
             var sourcePkg = Path.Combine(item.Directory, "scene.pkg");
             if (!File.Exists(sourcePkg))
             {
-                // Nothing to transcode: fall back to linking so the wallpaper still works.
-                LinkDirectory(dataDir, item.Directory);
+                // Nothing to transcode: copy the assets so the wallpaper still works without
+                // a cross-volume link (see CopyWorkshopFiles for why linking is avoided).
+                CopyWorkshopFiles(item.Directory, dataDir);
                 log("scene.pkg not found, linked the source folder instead.");
                 return;
             }
@@ -261,6 +261,31 @@ namespace Lively.Common.Helpers.WallpaperEngine
             PkgArchive.Write(Path.Combine(dataDir, "scene.pkg"), archive.Version, entries);
             log("scene.pkg rebuilt: " + transcoded + " video(s) transcoded, " + skipped +
                 " left as-is (already within target resolution).");
+        }
+
+        /// <summary>
+        /// Copies a workshop item's folder into the wallpaper directory. Used where a junction
+        /// would be the compact choice but cannot be used: import folders live under %LOCALAPPDATA%
+        /// while steamcmd usually sits on another volume, and Windows refuses directory walks
+        /// through such a link (ERROR_UNTRUSTED_MOUNT_POINT) — the media player trips over the
+        /// same guard.
+        /// </summary>
+        private static void CopyWorkshopFiles(string sourceDir, string destinationDir)
+        {
+            EnsureRealDirectory(destinationDir);
+            foreach (var file in Directory.GetFiles(sourceDir))
+            {
+                var target = Path.Combine(destinationDir, Path.GetFileName(file));
+                File.Copy(file, target, true);
+            }
+            foreach (var dir in Directory.GetDirectories(sourceDir))
+            {
+                // Workshop assets do not normally nest, and following an inner link here would
+                // reintroduce the same untrusted-mount-point failure one level down.
+                if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0)
+                    continue;
+                CopyWorkshopFiles(dir, Path.Combine(destinationDir, Path.GetFileName(dir)));
+            }
         }
 
         private static void TryDelete(string path)
@@ -547,7 +572,9 @@ namespace Lively.Common.Helpers.WallpaperEngine
             long total = 0;
             try
             {
-                foreach (var file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+                // Junction-aware: an untranscoded import keeps its assets behind a link into
+                // steamcmd, and walking into it fails the whole enumeration (Win32 448).
+                foreach (var file in FileUtil.GetFilesWithoutLinks(folder))
                 {
                     try { total += new FileInfo(file).Length; }
                     catch { }
