@@ -61,7 +61,7 @@ namespace Lively.UI.Shared.ViewModels
             this.TranscodeWidth = settings.WorkshopTranscodeWidth > 0 ? settings.WorkshopTranscodeWidth : 1280;
             this.TranscodeHeight = settings.WorkshopTranscodeHeight > 0 ? settings.WorkshopTranscodeHeight : 720;
             this.TranscodeFps = settings.WorkshopTranscodeFps > 0 ? settings.WorkshopTranscodeFps : 30;
-            this.TranscodeQuality = settings.WorkshopTranscodeQuality > 0 ? settings.WorkshopTranscodeQuality : 30;
+            this.TranscodeQuality = settings.WorkshopTranscodeQuality > 0 ? settings.WorkshopTranscodeQuality : 26;
             this.RenderScale = userSettings.Settings.WorkshopRenderScale <= 0 ? 1 : userSettings.Settings.WorkshopRenderScale;
             this.ItemsFiltered = new AdvancedCollectionView(this.Items, false);
             _ = ScanAsync();
@@ -157,7 +157,7 @@ namespace Lively.UI.Shared.ViewModels
         private double transcodeFps = 30;
 
         [ObservableProperty]
-        private double transcodeQuality = 30;
+        private double transcodeQuality = 26;
 
         /// <summary>WebGL render scale for imported scenes; the cheapest way to help weak GPUs.</summary>
         [ObservableProperty]
@@ -289,7 +289,16 @@ namespace Lively.UI.Shared.ViewModels
             TranscodeWidth = 1920;
             TranscodeHeight = 1080;
             TranscodeFps = 30;
-            TranscodeQuality = 30;
+            // 26 rather than 30. Measured with libvmaf (default model) against a CRF 14 reference,
+            // downscaling a real 3840x2160 workshop video to 1920x1080:
+            //   CRF 30 -> 2.07 MB, VMAF mean 87.3 / min 83.5
+            //   CRF 28 -> 2.58 MB, VMAF mean 89.7 / min 87.2
+            //   CRF 26 -> 3.24 MB, VMAF mean 91.6 / min 89.6
+            //   CRF 23 -> 4.80 MB, VMAF mean 93.7 / min 92.7
+            // 30 lands under 85 on its worst frames, which is where gradient banding appears on
+            // dark scenes; 26 stays above 89 while costing ~1.2 MB per clip and the same encode
+            // time. A 1080p source behaves the same way (CRF 30 = 94.1, 26 = 95.2).
+            TranscodeQuality = 26;
             RenderScale = 0.75;
             // Persist immediately: a preset that vanishes on restart is worse than no preset.
             await SaveTranscodeSettingsAsync();

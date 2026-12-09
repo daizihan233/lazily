@@ -271,7 +271,7 @@ namespace Lively.Models
             WorkshopTranscodeWidth = 1280;
             WorkshopTranscodeHeight = 720;
             WorkshopTranscodeFps = 30;
-            WorkshopTranscodeQuality = 30;
+            WorkshopTranscodeQuality = 26;
             WorkshopRenderScale = 1;
         }
     }
