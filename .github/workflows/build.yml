@@ -65,19 +65,42 @@ jobs:
       # gitignore 的），新 clone 上不存在。必须在 build 之前铺好，否则脚本直接 throw。
       - name: Stage bundled binaries
         shell: pwsh
+        # runner 的出口 IP 是共享的，匿名调用 api.github.com 会被 60/小时 的限流打回，
+        # 下载也可能偶发 404/5xx。凡是走 GitHub 的请求都带上 token 并重试。
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path 'src/Lively/Lively/Plugins/mpv' | Out-Null
           New-Item -ItemType Directory -Force -Path 'tools/we2lively/bin' | Out-Null
           New-Item -ItemType Directory -Force -Path 'tools/we2lively/steamcmd' | Out-Null
 
+          $ghHeaders = @{
+            'User-Agent'        = 'lazily-ci'
+            'Accept'            = 'application/vnd.github+json'
+            'Authorization'     = "Bearer $env:GH_TOKEN"
+            'X-GitHub-Api-Version' = '2022-11-28'
+          }
+
+          function Save-File([string]$uri, [string]$outFile, [hashtable]$headers = @{}) {
+            for ($i = 1; $i -le 5; $i++) {
+              try {
+                Invoke-WebRequest -Uri $uri -OutFile $outFile -UseBasicParsing -Headers $headers -MaximumRedirection 10
+                if (Test-Path $outFile) { return }
+              } catch {
+                Write-Warning "download attempt $i failed: $($_.Exception.Message)"
+                Start-Sleep -Seconds (2 * $i)
+              }
+            }
+            throw "download failed after 5 attempts: $uri"
+          }
+
           # mpv：取 shinchiro 最新 x86_64 构建，只要 mpv.exe 与 d3dcompiler_43.dll。
-          # 用匿名 REST 而不是 gh：gh 在 runner 上不自动带 GH_TOKEN，这里也不需要鉴权。
-          $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest' -Headers @{ 'User-Agent' = 'lazily-ci' }
+          $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest' -Headers $ghHeaders
           $asset = @($rel.assets.name) | Where-Object { $_ -match '^mpv-x86_64-\d' } | Select-Object -First 1
           if (-not $asset) { throw 'mpv asset not found' }
           Write-Host "mpv asset: $asset"
-          Invoke-WebRequest -Uri "https://github.com/shinchiro/mpv-winbuild-cmake/releases/latest/download/$asset" -OutFile 'mpv.7z' -UseBasicParsing
+          Save-File "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/$($rel.tag_name)/$asset" 'mpv.7z'
           # 7-Zip 在 windows-latest 上预装，但 PATH 未必带，显式兜底一次。
           $sevenZip = (Get-Command 7z -ErrorAction SilentlyContinue).Source
           if (-not $sevenZip) { $sevenZip = 'C:\Program Files\7-Zip\7z.exe' }
@@ -88,22 +111,22 @@ jobs:
           Copy-Item 'mpv-extract/d3dcompiler_43.dll' 'src/Lively/Lively/Plugins/mpv/d3dcompiler_43.dll' -Force
 
           # ffmpeg：转码用，走 Lively.UI.WinUI.csproj 的条件 ItemGroup 进 plugins/ffmpeg
-          Invoke-WebRequest -Uri 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip' -OutFile 'ffmpeg.zip' -UseBasicParsing
+          Save-File 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip' 'ffmpeg.zip'
           Expand-Archive 'ffmpeg.zip' -DestinationPath 'ffmpeg-extract' -Force
           $ff = Get-ChildItem 'ffmpeg-extract' -Recurse -Filter 'ffmpeg.exe' | Select-Object -First 1
           if (-not $ff) { throw 'ffmpeg.exe not found in archive' }
           Copy-Item $ff.FullName 'tools/we2lively/bin/ffmpeg.exe' -Force
 
           # steamcmd：下载工坊项用，同样走条件 ItemGroup 进 plugins/steamcmd
-          Invoke-WebRequest -Uri 'https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip' -OutFile 'steamcmd.zip' -UseBasicParsing
+          Save-File 'https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip' 'steamcmd.zip'
           Expand-Archive 'steamcmd.zip' -DestinationPath 'tools/we2lively/steamcmd' -Force
 
           # 安装器依赖：Script_x64.iss 会引用这三个文件，缺了 ISCC 编译不过
           New-Item -ItemType Directory -Force -Path 'src/installer/VC' | Out-Null
           New-Item -ItemType Directory -Force -Path 'src/installer/dotnetcore' | Out-Null
-          Invoke-WebRequest -Uri 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile 'src/installer/VC/VC_redist.x64.exe' -UseBasicParsing
-          Invoke-WebRequest -Uri 'https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/9.0.11/windowsdesktop-runtime-9.0.11-win-x64.exe' -OutFile 'src/installer/dotnetcore/windowsdesktop-runtime-9.0.11-win-x64.exe' -UseBasicParsing
-          Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/?linkid=2135504' -OutFile 'src/installer/dotnetcore/netcorecheck.exe' -UseBasicParsing
+          Save-File 'https://aka.ms/vs/17/release/vc_redist.x64.exe' 'src/installer/VC/VC_redist.x64.exe'
+          Save-File 'https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/9.0.11/windowsdesktop-runtime-9.0.11-win-x64.exe' 'src/installer/dotnetcore/windowsdesktop-runtime-9.0.11-win-x64.exe'
+          Save-File 'https://go.microsoft.com/fwlink/?linkid=2135504' 'src/installer/dotnetcore/netcorecheck.exe'
 
           if (-not (Test-Path 'src/Lively/Lively/Plugins/mpv/mpv.exe')) { throw 'mpv staging failed' }
           if (-not (Test-Path 'tools/we2lively/bin/ffmpeg.exe')) { throw 'ffmpeg staging failed' }
