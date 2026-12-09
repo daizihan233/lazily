@@ -1,5 +1,6 @@
 using Lively.Common;
 using Lively.Common.Helpers;
+using Lively.Common.Helpers.WallpaperEngine;
 using Microsoft.Web.WebView2.Core;
 using Newtonsoft.Json.Linq;
 using System;
@@ -19,6 +20,11 @@ namespace Lively.Player.WebView2.Extensions.WebView2
     {
         public const string SidecarFileName = "we2lively.json";
         public const string SourcePrefix = "__src/";
+        // Mirrors the renderer's local asset endpoint; the Wallpaper Engine install ships the
+        // shader fonts scenes reference but never embed.
+        public const string LocalAssetsRoot = "/api/local-assets";
+        private const string LocalAssetsPrefix = "api/local-assets/";
+        private const string LocalAssetsRootId = "we";
 
         // A reload navigates the same control again; without this the old handler stays
         // subscribed and every asset request would be served twice. Held weakly per control.
@@ -77,6 +83,48 @@ namespace Lively.Player.WebView2.Extensions.WebView2
                 {
                     var path = Uri.UnescapeDataString(new Uri(args.Request.Uri).AbsolutePath).TrimStart('/');
                     string full;
+                    if (path == LocalAssetsRoot.TrimStart('/'))
+                    {
+                        // Handshake: the renderer asks which local asset roots exist before it
+                        // fetches any engine font.
+                        var root = WallpaperEngineAssets.TryGetAssetsDirectory();
+                        var json = root == null
+                            ? "{\"ok\":false,\"roots\":[]}"
+                            : "{\"ok\":true,\"roots\":[{\"id\":\"" + LocalAssetsRootId + "\"}]}";
+                        args.Response = core.Environment.CreateWebResourceResponse(
+                            new MemoryStream(Encoding.UTF8.GetBytes(json)), 200, "OK",
+                            "Content-Type: application/json\r\nCache-Control: no-store");
+                        return;
+                    }
+                    if (path.StartsWith(LocalAssetsPrefix))
+                    {
+                        // /api/local-assets/<id>/<relative path> -> Wallpaper Engine assets folder.
+                        // Scenes reference engine fonts and materials that never ship in their
+                        // own scene.pkg, so those requests must resolve against the engine.
+                        var root = WallpaperEngineAssets.TryGetAssetsDirectory();
+                        // The URL is /api/local-assets/<rootId>/<relative>, so drop the root id
+                        // the renderer echoed back from the handshake.
+                        var relative = path.Substring(LocalAssetsPrefix.Length);
+                        var slash = relative.IndexOf('/');
+                        relative = slash >= 0 ? relative.Substring(slash + 1) : string.Empty;
+                        if (root == null || relative.Length == 0)
+                        {
+                            args.Response = core.Environment.CreateWebResourceResponse(null, 404, "Not Found", string.Empty);
+                            return;
+                        }
+                        var local = Path.GetFullPath(Path.Combine(root,
+                            relative.Replace('/', Path.DirectorySeparatorChar)));
+                        if (!local.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(local))
+                        {
+                            args.Response = core.Environment.CreateWebResourceResponse(null, 404, "Not Found", string.Empty);
+                            return;
+                        }
+                        var localMime = GetMimeType(local);
+                        args.Response = core.Environment.CreateWebResourceResponse(
+                            File.OpenRead(local), 200, "OK",
+                            "Content-Type: " + localMime + "\r\nCache-Control: no-store");
+                        return;
+                    }
                     if (path.StartsWith(SourcePrefix))
                     {
                         // Join under the workshop folder and refuse escapes outside it.

@@ -84,6 +84,9 @@ namespace Lively.Core.Wallpapers
             var useSystemAudio = model.LivelyInfo.Type == WallpaperType.webaudio ||
                 (model.LivelyInfo.Type == WallpaperType.web && WorkshopConverter.IsWorkshopProject(filePath));
             cmdArgs.Append(useSystemAudio ? " --wallpaper-audio true" : " ");
+            // Scenes render the system media session (song title, artist, artwork) through
+            // their media hooks; without this flag the host never pushes livelyCurrentTrack.
+            cmdArgs.Append(useSystemAudio ? " --wallpaper-system-nowplaying" : " ");
             cmdArgs.Append(!string.IsNullOrEmpty(audioVisualizerId) ? " --wallpaper-audio-id " + audioVisualizerId : " ");
             cmdArgs.Append(!string.IsNullOrWhiteSpace(debugPort) ? " --wallpaper-debug " + debugPort : " ");
             cmdArgs.Append(model.LivelyInfo.Type.IsOnlineWallpaper() ? " --wallpaper-type online" : " --wallpaper-type local");

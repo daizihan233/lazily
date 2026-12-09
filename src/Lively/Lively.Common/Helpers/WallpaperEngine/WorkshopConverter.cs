@@ -546,6 +546,53 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 "    }\n" +
                 "  } catch (e) { }\n" +
                 "}\n" +
+                // SMTC bridge. The player pushes a NowPlayingEventArgs JSON blob through
+                // livelyCurrentTrack; scenes read it through their mediaPropertiesChanged /
+                // mediaPlaybackChanged / mediaThumbnailChanged script hooks, which the renderer
+                // fires by diffing the media source handed to setMedia.
+                "var weMediaState = { hasMedia: false, state: 0, title: '', artist: '', album: '',\n" +
+                "  albumArtist: '', position: 0, duration: 0, hasThumbnail: false, thumbnail: '',\n" +
+                "  primaryColor: { x: 0.18, y: 0.22, z: 0.3 },\n" +
+                "  secondaryColor: { x: 0.08, y: 0.1, z: 0.16 },\n" +
+                "  tertiaryColor: { x: 0.6, y: 0.66, z: 0.76 },\n" +
+                "  textColor: { x: 0.96, y: 0.97, z: 1 },\n" +
+                "  highContrastColor: { x: 1, y: 1, z: 1 },\n" +
+                "  trackIndex: -1, lyricIndex: -1, lyricLine: '' };\n" +
+                "var weMediaSource = {\n" +
+                "  get snapshot() { return weMediaState; },\n" +
+                "  update: function () { },\n" +
+                "  skipNext: function () { }, skipPrevious: function () { },\n" +
+                "  play: function () { }, pause: function () { }, playPause: function () { }\n" +
+                "};\n" +
+                "function livelyCurrentTrack(info) {\n" +
+                "  try {\n" +
+                "    var hadMedia = weMediaState.hasMedia;\n" +
+                "    if (!info) {\n" +
+                "      weMediaState.hasMedia = false;\n" +
+                "      weMediaState.title = ''; weMediaState.artist = ''; weMediaState.album = '';\n" +
+                "      weMediaState.albumArtist = ''; weMediaState.state = 0;\n" +
+                "      weMediaState.hasThumbnail = false; weMediaState.thumbnail = '';\n" +
+                "      weMediaState.trackIndex = -1;\n" +
+                "      return;\n" +
+                "    }\n" +
+                "    var title = info.Title || info.title || '';\n" +
+                "    var artist = info.Artist || info.artist || '';\n" +
+                "    if (!title) { weMediaState.hasMedia = false; return; }\n" +
+                "    weMediaState.hasMedia = true;\n" +
+                "    weMediaState.title = title;\n" +
+                "    weMediaState.artist = artist;\n" +
+                "    weMediaState.album = info.AlbumTitle || info.album || '';\n" +
+                "    weMediaState.albumArtist = info.AlbumArtist || info.albumArtist || artist;\n" +
+                "    var art = info.Thumbnail || info.thumbnail || '';\n" +
+                "    weMediaState.hasThumbnail = !!art;\n" +
+                // The renderer fetches the artwork URL, so hand it a data URL.
+                "    weMediaState.thumbnail = art && art.indexOf('data:') !== 0\n" +
+                "      ? 'data:image/png;base64,' + art : art;\n" +
+                "    var state = Number(info.PlaybackState);\n" +
+                "    weMediaState.state = Number.isFinite(state) ? state : 1;\n" +
+                "    if (!hadMedia) weMediaState.trackIndex = 0;\n" +
+                "  } catch (e) { }\n" +
+                "}\n" +
                 "function livelyPropertyListener(name, value) {\n" +
                 "  var patch = {};\n" +
                 "  patch[name] = toEngineValue(name, value);\n" +
@@ -565,13 +612,19 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 // The renderer treats volume <= 0 as "muted" and never unmutes on its own:
                 // every scene sound layer stayed silent. The host injects window.__livelyVolume
                 // before the page loads, so mount with the real level and fall back to full.
-                "      volume: (typeof window.__livelyVolume === 'number' ? window.__livelyVolume : 1)\n" +
+                "      volume: (typeof window.__livelyVolume === 'number' ? window.__livelyVolume : 1),\n" +
+                // Scenes reference engine fonts that are not inside their own scene.pkg
+                // (Segment7, Alcubierre, 8bitOperator...). Asking for "fonts" makes the
+                // renderer fetch them from the local Wallpaper Engine install through
+                // /api/local-assets, which the player serves.
+                "      localAssets: 'fonts'\n" +
                 "    });\n" +
                 "    // Lively pushes every saved control value once the page has loaded; buffer\n" +
                 "    // anything that arrives before the scene is ready instead of dropping it.\n" +
                 "    window.__weScene = instance;\n" +
                 "    // Hand the renderer a live band source; without it the spectrum uniforms stay flat.\n" +
                 "    try { instance.setAudio({ snapshot: function () { return weAudio; } }); } catch (e) { }\n" +
+                "    try { instance.setMedia(weMediaSource); } catch (e) { }\n" +
                 "    pending.forEach(function (p) { try { instance.setProperties(p); } catch (e) { } });\n" +
                 "    pending.length = 0;\n" +
                 "    // The shim only listens to the DOM when the host hands it a canvas, which a desktop\n" +

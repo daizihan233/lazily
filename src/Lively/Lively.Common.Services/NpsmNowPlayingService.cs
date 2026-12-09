@@ -1,4 +1,4 @@
-﻿using Lively.Models.Services;
+using Lively.Models.Services;
 using NPSMLib;
 using System;
 using System.Diagnostics;
@@ -84,7 +84,10 @@ namespace Lively.Common.Services
                                     if (model is null
                                         || media.Title != model.Title || media.Artist != model.Artist
                                         || model.Thumbnail is null && thumbnailString != null
-                                        || model.Thumbnail != null && thumbnailString != null && !thumbnailString.Equals(model.Thumbnail))
+                                        || model.Thumbnail != null && thumbnailString != null && !thumbnailString.Equals(model.Thumbnail)
+                                        // Play/pause has no other trigger, so surfaces that draw a play
+                                        // icon would stay stuck on the state of the previous track.
+                                        || model.PlaybackState != (mediaPlaybackInfo.PlaybackState == MediaPlaybackState.Paused ? 2 : 1))
                                     {
                                         model = new NowPlayingEventArgs
                                         {
@@ -97,7 +100,8 @@ namespace Lively.Common.Services
                                             Subtitle = media.Subtitle,
                                             Thumbnail = thumbnailString,
                                             Title = media.Title,
-                                            TrackNumber = (int)media.TrackNumber
+                                            TrackNumber = (int)media.TrackNumber,
+                                            PlaybackState = mediaPlaybackInfo.PlaybackState == MediaPlaybackState.Paused ? 2 : 1
                                         };
                                         NowPlayingTrackChanged?.Invoke(this, model);
                                     }

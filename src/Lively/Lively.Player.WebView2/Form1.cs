@@ -398,6 +398,12 @@ namespace Lively.Player.WebView2
                         }
                     };
                     nowPlayingService.Start();
+                    // Start() only reports later changes; a track that is already playing never
+                    // triggers an event, so the scene would open with an empty media panel.
+                    var current = nowPlayingService.CurrentTrack;
+                    if (current != null)
+                        _ = webView.ExecuteScriptFunctionAsync("livelyCurrentTrack",
+                                JsonConvert.SerializeObject(current, Formatting.Indented));
                 }
 
 

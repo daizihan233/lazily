@@ -76,6 +76,7 @@ namespace Lively.Core.Wallpapers
             var useSystemAudio = model.LivelyInfo.Type == WallpaperType.webaudio ||
                 (model.LivelyInfo.Type == WallpaperType.web && WorkshopConverter.IsWorkshopProject(path));
             cmdArgs.Append(useSystemAudio ? " --wallpaper-audio true" : " ");
+            cmdArgs.Append(useSystemAudio ? " --wallpaper-system-nowplaying" : " ");
             cmdArgs.Append(!string.IsNullOrEmpty(audioVisualizerId) ? " --wallpaper-audio-id " + audioVisualizerId : " ");
             cmdArgs.Append(!string.IsNullOrWhiteSpace(debugPort) ? " --wallpaper-debug " + debugPort : " ");
             cmdArgs.Append(model.LivelyInfo.Type == WallpaperType.url || model.LivelyInfo.Type == WallpaperType.videostream ? " --wallpaper-type online" : " --wallpaper-type local");
