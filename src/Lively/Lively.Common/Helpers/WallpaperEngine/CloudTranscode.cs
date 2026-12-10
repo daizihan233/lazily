@@ -31,7 +31,7 @@ namespace Lively.Common.Helpers.WallpaperEngine
         /// Returns the encoded bytes, or null when the cloud path is unavailable or fails.
         /// </summary>
         public static async Task<byte[]> TryTranscodeAsync(string endpoint, string token, string itemId,
-            int width, int height, int fps, int quality, Action<string> log, CancellationToken ct)
+            int width, int height, int fps, int quality, string artifact, Action<string> log, CancellationToken ct)
         {
             var say = log ?? (_ => { });
             if (string.IsNullOrWhiteSpace(endpoint) || string.IsNullOrWhiteSpace(token))
@@ -39,7 +39,7 @@ namespace Lively.Common.Helpers.WallpaperEngine
             if (string.IsNullOrWhiteSpace(itemId))
                 return null;
 
-            var videoUrl = BuildVideoUrl(endpoint, itemId, width, height, fps, quality);
+            var videoUrl = BuildArtifactUrl(endpoint, itemId, width, height, fps, quality, artifact);
             try
             {
                 say("Requesting cloud transcode for workshop item " + itemId + "...");
@@ -107,12 +107,13 @@ namespace Lively.Common.Helpers.WallpaperEngine
         /// {endpoint}/lazily/we/{itemId}/{w}x{h}f{fps}q{quality}/video.mp4 — the params key is
         /// part of the path so a different preset maps to a different cached result.
         /// </summary>
-        public static string BuildVideoUrl(string endpoint, string itemId,
-            int width, int height, int fps, int quality)
+        public static string BuildArtifactUrl(string endpoint, string itemId,
+            int width, int height, int fps, int quality, string artifact)
         {
             var root = (endpoint ?? string.Empty).TrimEnd('/');
+            var name = string.IsNullOrEmpty(artifact) ? "video.mp4" : artifact;
             return root + "/lazily/we/" + itemId + "/" +
-                   width + "x" + height + "f" + fps + "q" + quality + "/video.mp4";
+                   width + "x" + height + "f" + fps + "q" + quality + "/" + name;
         }
 
         private static async Task<System.Net.Http.HttpResponseMessage> GetAsync(string url, string token, CancellationToken ct)

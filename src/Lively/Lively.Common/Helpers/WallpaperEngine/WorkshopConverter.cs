@@ -193,14 +193,44 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 log("scene.pkg not found, linked the source folder instead.");
                 return;
             }
+            // ffmpeg is only needed for the local path below; requiring it up front would make
+            // a cloud-only machine throw before the worker was ever asked.
             var ffmpeg = options.FfmpegPath ?? FfmpegUtil.FindFfmpeg();
-            if (string.IsNullOrEmpty(ffmpeg))
-                throw new InvalidOperationException("ffmpeg not found. Place " + FfmpegUtil.ExecutableName +
-                    " in the application's plugins/ffmpeg folder.");
 
             // Never reuse a junction here: a previous non-transcoded import may have left one,
             // and writing through it would corrupt the original Steam workshop files.
             EnsureRealDirectory(dataDir);
+
+            // Cloud first for scenes too: the worker rebuilds scene.pkg itself, because a scene
+            // loads a package of assets and a bare mp4 is useless to it.
+            if (!string.IsNullOrWhiteSpace(options.CloudEndpoint) && !string.IsNullOrWhiteSpace(options.CloudToken))
+            {
+                log("Rebuilding scene.pkg in the cloud...");
+                var cloudPkg = await CloudTranscode.TryTranscodeAsync(options.CloudEndpoint, options.CloudToken,
+                    item.Id, options.Width, options.Height, options.Fps, options.Quality, "scene.pkg", log, token);
+                if (cloudPkg != null && cloudPkg.Length > 0)
+                {
+                    // Companion files (preview, fonts) still come from the workshop folder; only
+                    // the package itself is replaced.
+                    foreach (var file in Directory.GetFiles(item.Directory))
+                    {
+                        var name = Path.GetFileName(file);
+                        if (string.Equals(name, "scene.pkg", StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        if (new FileInfo(file).Length > 8L * 1024 * 1024)
+                            continue;
+                        File.Copy(file, Path.Combine(dataDir, name), true);
+                    }
+                    File.WriteAllBytes(Path.Combine(dataDir, "scene.pkg"), cloudPkg);
+                    log("scene.pkg rebuilt in the cloud: " + SteamLibrary.FormatSize(cloudPkg.LongLength));
+                    return;
+                }
+                log("Cloud scene rebuild unavailable; rebuilding locally instead.");
+            }
+
+            if (string.IsNullOrEmpty(ffmpeg))
+                throw new InvalidOperationException("ffmpeg not found. Place " + FfmpegUtil.ExecutableName +
+                    " in the application's plugins/ffmpeg folder.");
 
             // Copy the small companion files; the package is rebuilt separately.
             foreach (var file in Directory.GetFiles(item.Directory))
@@ -375,7 +405,7 @@ namespace Lively.Common.Helpers.WallpaperEngine
                     // avoid processing.
                     log("Transcoding " + Path.GetFileName(sourceVideo) + " (" + SteamLibrary.FormatSize(before) + ") in the cloud...");
                     cloudBytes = await CloudTranscode.TryTranscodeAsync(options.CloudEndpoint, options.CloudToken,
-                        item.Id, options.Width, options.Height, options.Fps, options.Quality, log, token);
+                        item.Id, options.Width, options.Height, options.Fps, options.Quality, "video.mp4", log, token);
                     if (cloudBytes != null && cloudBytes.Length > 0)
                     {
                         File.WriteAllBytes(output, cloudBytes);
