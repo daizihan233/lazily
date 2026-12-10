@@ -36,6 +36,9 @@ namespace Lively.Common.Helpers.WallpaperEngine
             public bool AutoQuality = true;
             public string RendererPath;
             public Action<string> Log;
+            /// <summary>Send the repack to a self-hosted worker instead of running ffmpeg here.</summary>
+            public string CloudEndpoint;
+            public string CloudToken;
         }
 
         public sealed class Result
@@ -96,7 +99,11 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 info.Type = Lively.Models.Enums.WallpaperType.video;
                 var sourceVideo = Path.Combine(item.Directory, item.ProjectFile);
                 var transcoded = false;
-                if (options.Transcode && !string.IsNullOrEmpty(options.FfmpegPath) && File.Exists(sourceVideo))
+                // Local ffmpeg is optional when a cloud worker is configured: the whole point of
+                // the cloud path is machines that cannot encode in reasonable time themselves.
+                var canTranscode = !string.IsNullOrEmpty(options.FfmpegPath)
+                    || (!string.IsNullOrWhiteSpace(options.CloudEndpoint) && !string.IsNullOrWhiteSpace(options.CloudToken));
+                if (options.Transcode && canTranscode && File.Exists(sourceVideo))
                 {
                     transcoded = await TryTranscodeVideoAsync(item, folder, sourceVideo, options, log, token);
                 }
@@ -340,16 +347,49 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 // A file that already fits the target is not worth re-encoding: crf is lossy, so
                 // the result would be visibly worse at the same resolution for little gain.
                 // Return false so the caller links the original instead.
-                var probe = await FfmpegUtil.ProbeAsync(options.FfmpegPath, sourceVideo, token);
-                if (!FfmpegUtil.NeedsTranscode(probe, options.Width, options.Height, options.Fps))
+                // ponytail: the skip check needs a local probe, so a machine with only cloud
+                // transcoding configured re-encodes even an already-small source. Upgrade path:
+                // have the worker report source dimensions and skip there.
+                if (!string.IsNullOrEmpty(options.FfmpegPath))
                 {
-                    log("Skipped transcode: " + Path.GetFileName(sourceVideo) + " is already " +
-                        probe.Width + "x" + probe.Height + "@" + probe.Fps + "fps (within " +
-                        options.Width + "x" + options.Height + "@" + options.Fps + "fps).");
-                    return false;
+                    var probe = await FfmpegUtil.ProbeAsync(options.FfmpegPath, sourceVideo, token);
+                    if (!FfmpegUtil.NeedsTranscode(probe, options.Width, options.Height, options.Fps))
+                    {
+                        log("Skipped transcode: " + Path.GetFileName(sourceVideo) + " is already " +
+                            probe.Width + "x" + probe.Height + "@" + probe.Fps + "fps (within " +
+                            options.Width + "x" + options.Height + "@" + options.Fps + "fps).");
+                        return false;
+                    }
                 }
 
                 EnsureRealDirectory(dataDir);
+
+                // Cloud first when configured: a weak machine may take minutes per 100s of 1440p60,
+                // and the worker returns the same file the local encoder would have produced.
+                // Any remote failure falls through to ffmpeg, so this is never a hard dependency.
+                byte[] cloudBytes = null;
+                if (!string.IsNullOrWhiteSpace(options.CloudEndpoint) && !string.IsNullOrWhiteSpace(options.CloudToken))
+                {
+                    log("Transcoding " + Path.GetFileName(sourceVideo) + " (" + SteamLibrary.FormatSize(before) + ") in the cloud...");
+                    cloudBytes = await CloudTranscode.TryTranscodeAsync(options.CloudEndpoint, options.CloudToken,
+                        sourceVideo, options.Width, options.Height, options.Fps, options.Quality, log, token);
+                    if (cloudBytes != null && cloudBytes.Length > 0)
+                    {
+                        File.WriteAllBytes(output, cloudBytes);
+                        log("Cloud transcode finished: " + SteamLibrary.FormatSize(before) + " -> " +
+                            SteamLibrary.FormatSize(cloudBytes.LongLength));
+                        return true;
+                    }
+                }
+
+                // No local encoder to fall back to: the cloud attempt above already failed, so
+                // return false and let the caller link the original file.
+                if (string.IsNullOrEmpty(options.FfmpegPath))
+                {
+                    log("Cloud transcode failed and no local ffmpeg is available; linking the original video.");
+                    return false;
+                }
+
                 log("Transcoding " + Path.GetFileName(sourceVideo) + " (" + SteamLibrary.FormatSize(before) + ")...");
                 var result = await FfmpegUtil.TranscodeAsync(options.FfmpegPath, sourceVideo, output,
                     options.Width, options.Height, options.Fps, options.Quality, token);

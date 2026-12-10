@@ -24,113 +24,25 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid Grid.Row="0" ColumnSpacing="8">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBlock
-                x:Uid="WorkshopSteamFolder"
-                Grid.Column="0"
-                VerticalAlignment="Center" />
-            <TextBox
-                x:Uid="WorkshopSteamFolderBox"
-                Grid.Column="1"
-                Text="{Binding SteamDirectory, Mode=TwoWay}" />
-            <Button
-                x:Uid="WorkshopBrowse"
-                Grid.Column="2"
-                Command="{Binding BrowseSteamDirectoryCommand}" />
-            <Button
-                x:Uid="WorkshopScan"
-                Grid.Column="3"
-                Command="{Binding ScanCommand}" />
-        </Grid>
-
-        <!--  Wraps instead of clipping once the window is narrow  -->
+        <!--  Search and paging. Everything that configures the source or the encoder
+              lives behind the settings button, so this row stays one job.  -->
         <controls:WrapPanel
-            Grid.Row="1"
-            HorizontalSpacing="12"
-            VerticalSpacing="8">
-            <ToggleSwitch x:Uid="WorkshopTranscode" IsOn="{Binding TranscodeEnabled, Mode=TwoWay}" />
-            <NumberBox
-                x:Uid="WorkshopWidth"
-                Maximum="3840"
-                Minimum="320"
-                SpinButtonPlacementMode="Compact"
-                Value="{Binding TranscodeWidth, Mode=TwoWay}" />
-            <NumberBox
-                x:Uid="WorkshopHeight"
-                Maximum="2160"
-                Minimum="240"
-                SpinButtonPlacementMode="Compact"
-                Value="{Binding TranscodeHeight, Mode=TwoWay}" />
-            <NumberBox
-                x:Uid="WorkshopFps"
-                Maximum="120"
-                Minimum="10"
-                SpinButtonPlacementMode="Compact"
-                Value="{Binding TranscodeFps, Mode=TwoWay}" />
-            <NumberBox
-                x:Uid="WorkshopQuality"
-                Maximum="40"
-                Minimum="16"
-                SpinButtonPlacementMode="Compact"
-                Value="{Binding TranscodeQuality, Mode=TwoWay}" />
-            <NumberBox
-                x:Uid="WorkshopRenderScale"
-                Maximum="1"
-                Minimum="0.5"
-                SmallChange="0.05"
-                SpinButtonPlacementMode="Compact"
-                Value="{Binding RenderScale, Mode=TwoWay}" />
-            <Button
-                x:Uid="WorkshopLowEndPreset"
-                VerticalAlignment="Bottom"
-                Command="{Binding ApplyLowEndPresetCommand}">
-                <ToolTipService.ToolTip>
-                    <ToolTip x:Uid="WorkshopLowEndPresetTip" />
-                </ToolTipService.ToolTip>
-            </Button>
-            <Button
-                x:Uid="WorkshopApplyExisting"
-                VerticalAlignment="Bottom"
-                Command="{Binding ApplyRenderScaleCommand}">
-                <ToolTipService.ToolTip>
-                    <ToolTip x:Uid="WorkshopApplyExistingTip" />
-                </ToolTipService.ToolTip>
-            </Button>
-        </controls:WrapPanel>
-
-        <!--  Online search: the public workshop page needs no API key  -->
-        <controls:WrapPanel
-            Grid.Row="2"
+            Grid.Row="0"
             HorizontalSpacing="8"
             VerticalSpacing="8">
-            <TextBlock
-                x:Uid="WorkshopSearch"
-                VerticalAlignment="Center" />
             <TextBox
                 x:Uid="WorkshopSearchBox"
-                MinWidth="240"
+                MinWidth="280"
                 Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-            <TextBox
-                x:Uid="WorkshopApiKeyBox"
-                MinWidth="200"
-                Text="{Binding SteamApiKey, Mode=TwoWay}" />
             <Button
                 x:Uid="WorkshopSearchOnline"
                 Command="{Binding SearchOnlineCommand}" />
             <Button
                 x:Uid="WorkshopRecommend"
                 Command="{Binding RecommendCommand}" />
-            <!--  Online results replace the list; this is the way back to the scanned local items  -->
             <Button
                 x:Uid="WorkshopLocal"
                 Command="{Binding ScanCommand}" />
@@ -145,11 +57,12 @@
                 x:Uid="WorkshopNextPage"
                 Command="{Binding NextPageCommand}"
                 IsEnabled="{Binding CanGoNextPage, Mode=OneWay}" />
+            <Button x:Uid="WorkshopSettingsButton" Click="OnSettingsClick" />
         </controls:WrapPanel>
 
-        <!--  Download a new workshop item; Steam sign-in is asked for in a popup when needed  -->
+        <!--  Download one item by id  -->
         <controls:WrapPanel
-            Grid.Row="3"
+            Grid.Row="1"
             HorizontalSpacing="8"
             VerticalSpacing="8">
             <TextBlock
@@ -157,14 +70,15 @@
                 VerticalAlignment="Center" />
             <TextBox
                 x:Uid="WorkshopDownloadIdBox"
-                MinWidth="140"
+                MinWidth="160"
                 Text="{Binding DownloadItemId, Mode=TwoWay}" />
             <Button
                 x:Uid="WorkshopDownload"
                 Command="{Binding DownloadCommand}" />
         </controls:WrapPanel>
 
-        <StackPanel Grid.Row="4">
+        <!--  Status  -->
+        <StackPanel Grid.Row="2">
             <TextBlock
                 Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"
                 Style="{ThemeResource CaptionTextBlockStyle}"
@@ -175,8 +89,14 @@
                 Text="{Binding FfmpegStatusText}" />
         </StackPanel>
 
+        <!--  Busy indicator: the page had no visible progress outside the list rows  -->
+        <ProgressBar
+            Grid.Row="3"
+            IsIndeterminate="True"
+            Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibilityConverter}, Mode=OneWay}" />
+
         <ListView
-            Grid.Row="5"
+            Grid.Row="4"
             IsItemClickEnabled="False"
             ItemsSource="{Binding ItemsFiltered}"
             SelectionMode="None">

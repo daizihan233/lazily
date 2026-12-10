@@ -173,6 +173,18 @@ namespace Lively.Models
         /// <summary>WebGL render scale for imported scenes, 0.5-1.0.</summary>
         public double WorkshopRenderScale { get; set; }
 
+        /// <summary>
+        /// Offload video repacking to a self-hosted remote worker instead of using the local CPU.
+        /// Only worth it on machines too weak to transcode a 1440p60 source in reasonable time.
+        /// </summary>
+        public bool CloudTranscodeEnabled { get; set; }
+
+        /// <summary>Base endpoint of the self-hosted worker, e.g. https://api.example.com.</summary>
+        public string CloudTranscodeEndpoint { get; set; }
+
+        /// <summary>Shared secret the worker expects; never sent to anything but this endpoint.</summary>
+        public string CloudTranscodeToken { get; set; }
+
         public SettingsModel()
         {
             SavedURL = "https://livelywallpaper.net/demo";

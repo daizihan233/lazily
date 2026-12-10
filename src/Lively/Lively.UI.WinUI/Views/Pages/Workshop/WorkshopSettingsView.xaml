@@ -1,0 +1,104 @@
+<UserControl
+    x:Class="Lively.UI.WinUI.Views.Pages.Workshop.WorkshopSettingsView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <ScrollViewer MaxHeight="560" VerticalScrollBarVisibility="Auto">
+        <StackPanel MinWidth="420" Spacing="16">
+
+            <!--  Steam source  -->
+            <StackPanel Spacing="8">
+                <TextBlock x:Uid="WorkshopSettingsSourceGroup" FontWeight="SemiBold" />
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox
+                        x:Uid="WorkshopSteamFolderBox"
+                        Grid.Column="0"
+                        Text="{Binding SteamDirectory, Mode=TwoWay}" />
+                    <Button
+                        x:Uid="WorkshopBrowse"
+                        Grid.Column="1"
+                        Command="{Binding BrowseSteamDirectoryCommand}" />
+                </Grid>
+                <TextBox
+                    x:Uid="WorkshopApiKeyBox"
+                    Text="{Binding SteamApiKey, Mode=TwoWay}" />
+            </StackPanel>
+
+            <!--  Local transcode  -->
+            <StackPanel Spacing="8">
+                <TextBlock x:Uid="WorkshopSettingsLocalGroup" FontWeight="SemiBold" />
+                <ToggleSwitch x:Uid="WorkshopTranscode" IsOn="{Binding TranscodeEnabled, Mode=TwoWay}" />
+                <controls:WrapPanel HorizontalSpacing="12" VerticalSpacing="8">
+                    <NumberBox
+                        x:Uid="WorkshopWidth"
+                        Maximum="3840"
+                        Minimum="320"
+                        SpinButtonPlacementMode="Compact"
+                        Value="{Binding TranscodeWidth, Mode=TwoWay}" />
+                    <NumberBox
+                        x:Uid="WorkshopHeight"
+                        Maximum="2160"
+                        Minimum="240"
+                        SpinButtonPlacementMode="Compact"
+                        Value="{Binding TranscodeHeight, Mode=TwoWay}" />
+                    <NumberBox
+                        x:Uid="WorkshopFps"
+                        Maximum="120"
+                        Minimum="10"
+                        SpinButtonPlacementMode="Compact"
+                        Value="{Binding TranscodeFps, Mode=TwoWay}" />
+                    <NumberBox
+                        x:Uid="WorkshopQuality"
+                        Maximum="40"
+                        Minimum="16"
+                        SpinButtonPlacementMode="Compact"
+                        Value="{Binding TranscodeQuality, Mode=TwoWay}" />
+                    <NumberBox
+                        x:Uid="WorkshopRenderScale"
+                        Maximum="1"
+                        Minimum="0.5"
+                        SmallChange="0.05"
+                        SpinButtonPlacementMode="Compact"
+                        Value="{Binding RenderScale, Mode=TwoWay}" />
+                </controls:WrapPanel>
+                <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                    <Button
+                        x:Uid="WorkshopLowEndPreset"
+                        Command="{Binding ApplyLowEndPresetCommand}">
+                        <ToolTipService.ToolTip>
+                            <ToolTip x:Uid="WorkshopLowEndPresetTip" />
+                        </ToolTipService.ToolTip>
+                    </Button>
+                    <Button
+                        x:Uid="WorkshopApplyExisting"
+                        Command="{Binding ApplyRenderScaleCommand}">
+                        <ToolTipService.ToolTip>
+                            <ToolTip x:Uid="WorkshopApplyExistingTip" />
+                        </ToolTipService.ToolTip>
+                    </Button>
+                </controls:WrapPanel>
+            </StackPanel>
+
+            <!--  Cloud transcode: offload the repack to a self-hosted worker  -->
+            <StackPanel Spacing="8">
+                <TextBlock x:Uid="WorkshopSettingsCloudGroup" FontWeight="SemiBold" />
+                <ToggleSwitch x:Uid="WorkshopCloudEnabled" IsOn="{Binding CloudTranscodeEnabled, Mode=TwoWay}" />
+                <TextBox x:Uid="WorkshopCloudEndpoint" Text="{Binding CloudTranscodeEndpoint, Mode=TwoWay}" />
+                <PasswordBox x:Uid="WorkshopCloudToken" Password="{Binding CloudTranscodeToken, Mode=TwoWay}" />
+                <TextBlock
+                    x:Uid="WorkshopCloudDescription"
+                    Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"
+                    Style="{ThemeResource CaptionTextBlockStyle}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

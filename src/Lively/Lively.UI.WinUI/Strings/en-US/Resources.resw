@@ -1343,4 +1343,43 @@ If still not working, close &amp; start Lively again/restart windows.
   <data name="WorkshopSort.Content" xml:space="preserve"><value>Sort: trend / top</value></data>
   <data name="WorkshopPrevPage.Content" xml:space="preserve"><value>Previous page</value></data>
   <data name="WorkshopNextPage.Content" xml:space="preserve"><value>Next page</value></data>
+  <data name="WorkshopSettingsButton.Content" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="WorkshopSettingsTitle.Text" xml:space="preserve">
+    <value>Workshop settings</value>
+  </data>
+  <data name="WorkshopSettingsSave.Content" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="WorkshopSettingsCancel.Content" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="WorkshopSettingsSourceGroup.Text" xml:space="preserve">
+    <value>Source</value>
+  </data>
+  <data name="WorkshopSettingsLocalGroup.Text" xml:space="preserve">
+    <value>Local transcode</value>
+  </data>
+  <data name="WorkshopSettingsCloudGroup.Text" xml:space="preserve">
+    <value>Cloud transcode</value>
+  </data>
+  <data name="WorkshopCloudEnabled.Header" xml:space="preserve">
+    <value>Transcode in the cloud</value>
+  </data>
+  <data name="WorkshopCloudEndpoint.Header" xml:space="preserve">
+    <value>Service address</value>
+  </data>
+  <data name="WorkshopCloudEndpoint.PlaceholderText" xml:space="preserve">
+    <value>https://api.example.com</value>
+  </data>
+  <data name="WorkshopCloudToken.Header" xml:space="preserve">
+    <value>Access key</value>
+  </data>
+  <data name="WorkshopCloudToken.PlaceholderText" xml:space="preserve">
+    <value>Must match the server configuration</value>
+  </data>
+  <data name="WorkshopCloudDescription.Text" xml:space="preserve">
+    <value>When enabled, video repacking runs on the remote worker and this machine only downloads and imports the result. An empty address or key falls back to local transcoding.</value>
+  </data>
 </root>

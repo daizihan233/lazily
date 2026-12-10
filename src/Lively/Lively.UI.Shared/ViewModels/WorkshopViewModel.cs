@@ -63,6 +63,9 @@ namespace Lively.UI.Shared.ViewModels
             this.TranscodeFps = settings.WorkshopTranscodeFps > 0 ? settings.WorkshopTranscodeFps : 30;
             this.TranscodeQuality = settings.WorkshopTranscodeQuality > 0 ? settings.WorkshopTranscodeQuality : 26;
             this.RenderScale = userSettings.Settings.WorkshopRenderScale <= 0 ? 1 : userSettings.Settings.WorkshopRenderScale;
+            this.CloudTranscodeEnabled = userSettings.Settings.CloudTranscodeEnabled;
+            this.CloudTranscodeEndpoint = userSettings.Settings.CloudTranscodeEndpoint ?? string.Empty;
+            this.CloudTranscodeToken = userSettings.Settings.CloudTranscodeToken ?? string.Empty;
             this.ItemsFiltered = new AdvancedCollectionView(this.Items, false);
             _ = ScanAsync();
         }
@@ -162,6 +165,32 @@ namespace Lively.UI.Shared.ViewModels
         /// <summary>WebGL render scale for imported scenes; the cheapest way to help weak GPUs.</summary>
         [ObservableProperty]
         private double renderScale = 1;
+
+        /// <summary>Repack videos on a remote worker instead of this machine's CPU.</summary>
+        [ObservableProperty]
+        private bool cloudTranscodeEnabled;
+
+        /// <summary>Base URL of the self-hosted worker; empty means cloud mode cannot run.</summary>
+        [ObservableProperty]
+        private string cloudTranscodeEndpoint = string.Empty;
+
+        [ObservableProperty]
+        private string cloudTranscodeToken = string.Empty;
+
+        /// <summary>
+        /// True when the cloud switch is on and both endpoint and token are filled in. The UI uses
+        /// this to explain why a download would silently fall back to the local CPU.
+        /// </summary>
+        public bool IsCloudTranscodeReady =>
+            CloudTranscodeEnabled
+            && !string.IsNullOrWhiteSpace(CloudTranscodeEndpoint)
+            && !string.IsNullOrWhiteSpace(CloudTranscodeToken);
+
+        partial void OnCloudTranscodeEnabledChanged(bool value) => OnPropertyChanged(nameof(IsCloudTranscodeReady));
+
+        partial void OnCloudTranscodeEndpointChanged(string value) => OnPropertyChanged(nameof(IsCloudTranscodeReady));
+
+        partial void OnCloudTranscodeTokenChanged(string value) => OnPropertyChanged(nameof(IsCloudTranscodeReady));
 
         public bool IsFfmpegAvailable => FfmpegUtil.FindFfmpeg() != null;
 
@@ -308,6 +337,17 @@ namespace Lively.UI.Shared.ViewModels
             StatusText = "Low-end preset applied: 1080p30 transcode, full render scale.";
         }
 
+        /// <summary>
+        /// Persists whatever the settings dialog changed. The dialog binds straight to this view
+        /// model, so the values are already in the properties; this only flushes them to disk.
+        /// </summary>
+        [RelayCommand]
+        private async Task SaveSettingsAsync()
+        {
+            await SaveTranscodeSettingsAsync();
+            StatusText = "Settings saved.";
+        }
+
         /// <summary>Writes the current transcode/render controls into the settings file.</summary>
         private async Task SaveTranscodeSettingsAsync()
         {
@@ -318,6 +358,9 @@ namespace Lively.UI.Shared.ViewModels
             settings.WorkshopTranscodeFps = (int)Math.Clamp(TranscodeFps, 10, 120);
             settings.WorkshopTranscodeQuality = (int)Math.Clamp(TranscodeQuality, 16, 40);
             settings.WorkshopRenderScale = Math.Clamp(RenderScale, 0.5, 1);
+            settings.CloudTranscodeEnabled = CloudTranscodeEnabled;
+            settings.CloudTranscodeEndpoint = (CloudTranscodeEndpoint ?? string.Empty).Trim();
+            settings.CloudTranscodeToken = (CloudTranscodeToken ?? string.Empty).Trim();
             await userSettings.SaveAsync<SettingsModel>();
         }
 
@@ -375,14 +418,17 @@ namespace Lively.UI.Shared.ViewModels
         {
             if (model == null || model.IsImporting)
                 return;
-            // ffmpeg missing must not block the import: fall back to a full-size copy and say so.
-            var transcode = TranscodeEnabled;
-            if (transcode && !IsFfmpegAvailable)
+            // Either source counts: cloud transcode needs no local ffmpeg, so a weak machine
+            // without the plugin still gets a compressed wallpaper.
+            var cloudReady = IsCloudTranscodeReady;
+            var transcode = TranscodeEnabled || cloudReady;
+            if (transcode && !cloudReady && !IsFfmpegAvailable)
             {
                 transcode = false;
                 await dialogService.ShowDialogAsync(
                     "ffmpeg was not found, so the wallpaper will be imported without transcoding.\n" +
-                    "Place ffmpeg.exe in the application's plugins/ffmpeg folder to enable it.",
+                    "Place ffmpeg.exe in the application's plugins/ffmpeg folder to enable it, " +
+                    "or set up cloud transcoding in the workshop settings.",
                     "ffmpeg missing", "OK");
             }
 
@@ -415,6 +461,10 @@ namespace Lively.UI.Shared.ViewModels
                     Fps = (int)Math.Clamp(TranscodeFps, 10, 120),
                     Quality = (int)Math.Clamp(TranscodeQuality, 16, 40),
                     RenderDpr = Math.Clamp(RenderScale, 0.5, 1),
+                    // Only hand these to the converter when the switch is on and both fields are
+                    // filled: an endpoint without a token would just fail every job.
+                    CloudEndpoint = IsCloudTranscodeReady ? CloudTranscodeEndpoint.Trim() : null,
+                    CloudToken = IsCloudTranscodeReady ? CloudTranscodeToken.Trim() : null,
                     Log = line => dispatcher.TryEnqueue(() => model.AppendLog(line)),
                 };
 
