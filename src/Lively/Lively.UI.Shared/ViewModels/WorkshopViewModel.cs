@@ -438,8 +438,15 @@ namespace Lively.UI.Shared.ViewModels
             {
                 importCts = new CancellationTokenSource();
 
-                // Search results have no local files yet: download first, then convert.
-                if (string.IsNullOrEmpty(model.Item.Directory))
+                // With cloud transcode ready the worker fetches the item itself, so downloading
+                // 500 MB here only to read project.json would defeat the point: the bundle it
+                // returns already carries the metadata and the preview.
+                var cloudOnly = cloudReady && string.IsNullOrEmpty(model.Item.Directory);
+                if (cloudOnly)
+                {
+                    model.ProgressText = "Preparing in the cloud...";
+                }
+                else if (string.IsNullOrEmpty(model.Item.Directory))
                 {
                     var downloaded = await DownloadItemAsync(model.Item.Id, model);
                     if (downloaded == null)
@@ -465,6 +472,7 @@ namespace Lively.UI.Shared.ViewModels
                     // filled: an endpoint without a token would just fail every job.
                     CloudEndpoint = IsCloudTranscodeReady ? CloudTranscodeEndpoint.Trim() : null,
                     CloudToken = IsCloudTranscodeReady ? CloudTranscodeToken.Trim() : null,
+                    CloudOnly = cloudOnly,
                     Log = line => dispatcher.TryEnqueue(() => model.AppendLog(line)),
                 };
 

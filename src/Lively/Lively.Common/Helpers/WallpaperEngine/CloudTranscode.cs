@@ -67,16 +67,28 @@ namespace Lively.Common.Helpers.WallpaperEngine
 
                 say("Waiting for the cloud worker...");
                 var deadline = DateTime.UtcNow.AddMinutes(30);
+                var lastLine = string.Empty;
                 while (DateTime.UtcNow < deadline)
                 {
                     ct.ThrowIfCancellationRequested();
                     var state = await ReadStatusAsync(statusUrl, token, ct);
-                    if (state == "done")
-                        break;
-                    if (state == "failed")
+                    if (state != null)
                     {
-                        say("Cloud transcode failed; encoding locally instead.");
-                        return null;
+                        if (state.State == "done")
+                            break;
+                        if (state.State == "failed")
+                        {
+                            say("Cloud transcode failed; encoding locally instead.");
+                            return null;
+                        }
+                        // The worker already reports stage, current file and percent; forwarding
+                        // it is the only way a user sees what the remote job is doing.
+                        var line = state.Describe();
+                        if (line != lastLine)
+                        {
+                            say("Cloud: " + line);
+                            lastLine = line;
+                        }
                     }
                     // The first poll happens before the worker has written anything; that is not
                     // an error, it just means "still queued".
@@ -101,6 +113,52 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 say("Cloud transcode unavailable (" + e.Message + "); encoding locally instead.");
                 return null;
             }
+        }
+
+        /// <summary>
+        /// Downloads and unpacks the worker's bundle into a fresh temp folder, so a machine that
+        /// never ran steamcmd still has project.json, the preview and the encoded artifact.
+        /// Returns the folder path, or null when the cloud path is unavailable.
+        /// </summary>
+        public static async Task<string> FetchBundleAsync(string endpoint, string token, string itemId,
+            int width, int height, int fps, int quality, Action<string> log, CancellationToken ct)
+        {
+            var bytes = await TryTranscodeAsync(endpoint, token, itemId, width, height, fps, quality,
+                "bundle.zip", log, ct);
+            if (bytes == null || bytes.Length == 0)
+                return null;
+            try
+            {
+                var dir = Path.Combine(Path.GetTempPath(), "lively_we_cloud_" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(dir);
+                using (var archive = System.IO.Compression.ZipFile.OpenRead(ToZipFile(bytes)))
+                {
+                    foreach (var entry in archive.Entries)
+                    {
+                        // Flat layout only: the worker writes file names, never nested paths, so
+                        // stripping to the base name also stops a hostile entry escaping dir.
+                        var name = Path.GetFileName(entry.FullName);
+                        if (string.IsNullOrEmpty(name))
+                            continue;
+                        using (var src = entry.Open())
+                        using (var dst = File.Create(Path.Combine(dir, name)))
+                            src.CopyTo(dst);
+                    }
+                }
+                return dir;
+            }
+            catch (Exception e)
+            {
+                (log ?? (_ => { }))("Cloud bundle could not be unpacked (" + e.Message + "); encoding locally instead.");
+                return null;
+            }
+        }
+
+        private static string ToZipFile(byte[] bytes)
+        {
+            var path = Path.Combine(Path.GetTempPath(), "lively_we_bundle_" + Guid.NewGuid().ToString("N") + ".zip");
+            File.WriteAllBytes(path, bytes);
+            return path;
         }
 
         /// <summary>
@@ -137,7 +195,31 @@ namespace Lively.Common.Helpers.WallpaperEngine
             }
         }
 
-        private static async Task<string> ReadStatusAsync(string url, string token, CancellationToken ct)
+        /// <summary>
+        /// One status.json sample. The worker writes stage + detail + percent + position; keeping
+        /// them together lets the caller log a readable line instead of a bare state name.
+        /// </summary>
+        private sealed class CloudStatus
+        {
+            public string State;
+            public string Detail;
+            public string Percent;
+            public string Position;
+
+            public string Describe()
+            {
+                var line = State ?? string.Empty;
+                if (!string.IsNullOrEmpty(Detail))
+                    line += " " + Detail;
+                if (!string.IsNullOrEmpty(Percent))
+                    line += " " + Percent + "%";
+                if (!string.IsNullOrEmpty(Position))
+                    line += " " + Position;
+                return line.Trim();
+            }
+        }
+
+        private static async Task<CloudStatus> ReadStatusAsync(string url, string token, CancellationToken ct)
         {
             try
             {
@@ -147,7 +229,14 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 if (!response.IsSuccessStatusCode)
                     return null;
                 var body = await response.Content.ReadAsStringAsync();
-                return JObject.Parse(body)["status"]?.ToString();
+                var json = JObject.Parse(body);
+                return new CloudStatus
+                {
+                    State = json["status"]?.ToString(),
+                    Detail = json["detail"]?.ToString(),
+                    Percent = json["percent"]?.ToString(),
+                    Position = json["position"]?.ToString(),
+                };
             }
             catch
             {

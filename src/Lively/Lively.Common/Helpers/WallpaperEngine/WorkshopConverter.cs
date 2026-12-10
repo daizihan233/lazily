@@ -39,6 +39,11 @@ namespace Lively.Common.Helpers.WallpaperEngine
             /// <summary>Send the repack to a self-hosted worker instead of running ffmpeg here.</summary>
             public string CloudEndpoint;
             public string CloudToken;
+            /// <summary>
+            /// No local workshop folder: the worker's bundle is the only source. Set when the
+            /// cloud path is configured and the item was never downloaded to this machine.
+            /// </summary>
+            public bool CloudOnly;
         }
 
         public sealed class Result
@@ -69,9 +74,55 @@ namespace Lively.Common.Helpers.WallpaperEngine
             var log = options.Log ?? (_ => { });
             if (item == null)
                 return new Result { Ok = false, Reason = "No workshop item." };
+
+            // Cloud-only import: the machine never ran steamcmd. The worker's bundle carries the
+            // encoded artifact plus project.json and the preview, which is everything this folder
+            // needs. Staging happens before anything reads item.Directory.
+            var stagedFromCloud = false;
+            if (options.CloudOnly &&
+                !string.IsNullOrWhiteSpace(options.CloudEndpoint) && !string.IsNullOrWhiteSpace(options.CloudToken))
+            {
+                log("Preparing this wallpaper in the cloud (no local download)...");
+                var staged = await CloudTranscode.FetchBundleAsync(options.CloudEndpoint, options.CloudToken,
+                    item.Id, options.Width, options.Height, options.Fps, options.Quality, log, token);
+                var stagedItem = staged == null ? null : SteamLibrary.ReadProject(staged, item.Id);
+                if (stagedItem != null)
+                {
+                    item = stagedItem;
+                    stagedFromCloud = true;
+                }
+                else
+                {
+                    return new Result
+                    {
+                        Ok = false,
+                        Reason = "Cloud transcode is configured but the worker produced nothing. " +
+                                 "Fix the cloud setup or download the item locally first.",
+                    };
+                }
+            }
             if (item.Kind == "unknown")
                 return new Result { Ok = false, Reason = "Unsupported project type: " + item.ProjectType };
 
+            try
+            {
+                return await ConvertStagedAsync(item, outputRoot, options, log, token, stagedFromCloud);
+            }
+            finally
+            {
+                // The staged bundle is a temp folder: every needed file was copied into the
+                // wallpaper folder, so leaving it behind would just leak disk space.
+                if (stagedFromCloud && !string.IsNullOrEmpty(item.Directory))
+                {
+                    try { Directory.Delete(item.Directory, true); } catch { }
+                }
+            }
+        }
+
+        private static async Task<Result> ConvertStagedAsync(SteamLibrary.WorkshopItem item, string outputRoot,
+            Options options, Action<string> log, CancellationToken token, bool stagedFromCloud)
+        {
+            log = log ?? (_ => { });
             var folderName = Sanitize(item.Title + " [" + item.Id + "]");
             var folder = Path.Combine(outputRoot, folderName);
             Directory.CreateDirectory(folder);
@@ -103,7 +154,9 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 // the cloud path is machines that cannot encode in reasonable time themselves.
                 var canTranscode = !string.IsNullOrEmpty(options.FfmpegPath)
                     || (!string.IsNullOrWhiteSpace(options.CloudEndpoint) && !string.IsNullOrWhiteSpace(options.CloudToken));
-                if (options.Transcode && canTranscode && File.Exists(sourceVideo))
+                // A staged bundle is already encoded: running the worker again would re-encode
+                // the same file for no reason.
+                if (options.Transcode && canTranscode && !stagedFromCloud && File.Exists(sourceVideo))
                 {
                     transcoded = await TryTranscodeVideoAsync(item, folder, sourceVideo, options, log, token);
                 }
@@ -152,7 +205,16 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 if (options.Transcode)
                 {
                     var dataDir = Path.Combine(folder, "src");
-                    await BuildTranscodedSceneAsync(item, dataDir, options, log, token);
+                    if (stagedFromCloud)
+                    {
+                        // The bundle already holds the rebuilt scene.pkg; the temp folder it was
+                        // unpacked into is deleted, so the assets have to be copied for real.
+                        CopyWorkshopFiles(item.Directory, dataDir);
+                    }
+                    else
+                    {
+                        await BuildTranscodedSceneAsync(item, dataDir, options, log, token);
+                    }
                     sourceDir = dataDir;
                 }
                 else
