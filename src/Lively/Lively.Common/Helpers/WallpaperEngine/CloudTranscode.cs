@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
@@ -9,69 +8,89 @@ using Newtonsoft.Json.Linq;
 namespace Lively.Common.Helpers.WallpaperEngine
 {
     /// <summary>
-    /// Offloads a video repack to a self-hosted worker: upload the source, poll the job, download
-    /// the encoded result. The protocol is deliberately boring because the server side is a few
-    /// dozen lines behind the same token.
+    /// Client half of cloud transcoding. It never uploads the workshop source: the worker runs
+    /// steamcmd against the item id, encodes, and publishes the result. Uploading hundreds of
+    /// megabytes from a weak machine would just trade a CPU bottleneck for an upstream one.
     ///
-    ///   POST {endpoint}/v1/jobs             raw body = source video, query = width/height/fps/quality
-    ///                                       header X-Token -> {"id":"..."}
-    ///   GET  {endpoint}/v1/jobs/{id}        -> {"status":"queued|running|done|failed"}
-    ///   GET  {endpoint}/v1/jobs/{id}/result -> encoded mp4 bytes
+    /// The endpoint is the resource path itself, so the edge function can answer in one of two
+    /// ways without a separate private API:
     ///
-    /// Ceiling: no resumable upload and no retry; a dropped connection restarts the whole job.
-    /// Acceptable for a single-user worker. Every failure path returns null so the caller can
-    /// fall back to encoding locally instead of failing the import.
+    ///   GET  {endpoint}/video.mp4   missing -> 202 {state:"queued", statusUrl}
+    ///                               present -> 200 mp4 bytes
+    ///   GET  {statusUrl}            {"status":"starting|downloading|transcoding|done|failed"}
+    ///
+    /// Ceiling: polling is fixed-interval with no backoff, and a worker crash only surfaces as
+    /// the status object going stale. Both are acceptable for a single-user deployment; every
+    /// failure path returns null so the caller can encode locally instead of failing the import.
     /// </summary>
     public static class CloudTranscode
     {
-        private static readonly HttpClient http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+        private static readonly HttpClient http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
 
         /// <summary>
-        /// Returns the encoded bytes, or null when the worker is unreachable, rejects the job, or
-        /// fails it. Never throws for a remote failure: the import must still succeed locally.
+        /// Returns the encoded bytes, or null when the cloud path is unavailable or fails.
         /// </summary>
-        public static async Task<byte[]> TryTranscodeAsync(string endpoint, string token, string sourcePath,
+        public static async Task<byte[]> TryTranscodeAsync(string endpoint, string token, string itemId,
             int width, int height, int fps, int quality, Action<string> log, CancellationToken ct)
         {
             var say = log ?? (_ => { });
             if (string.IsNullOrWhiteSpace(endpoint) || string.IsNullOrWhiteSpace(token))
                 return null;
-            if (!File.Exists(sourcePath))
+            if (string.IsNullOrWhiteSpace(itemId))
                 return null;
 
-            var baseUrl = endpoint.TrimEnd('/');
+            var videoUrl = BuildVideoUrl(endpoint, itemId, width, height, fps, quality);
             try
             {
-                var jobId = await SubmitAsync(baseUrl, token, sourcePath, width, height, fps, quality, say, ct);
-                if (jobId == null)
+                say("Requesting cloud transcode for workshop item " + itemId + "...");
+                var first = await GetAsync(videoUrl, token, ct);
+                if (first == null)
+                {
+                    say("Cloud endpoint unreachable; encoding locally instead.");
                     return null;
+                }
+
+                // Already encoded: the edge function streams the finished file.
+                if (first.StatusCode == System.Net.HttpStatusCode.OK)
+                {
+                    say("Cloud worker already had this result; downloading...");
+                    return await first.Content.ReadAsByteArrayAsync();
+                }
+
+                var statusUrl = ParseStatusUrl(first);
+                if (statusUrl == null)
+                {
+                    say("Cloud endpoint rejected the job (" + (int)first.StatusCode + "); encoding locally instead.");
+                    return null;
+                }
+                first.Dispose();
 
                 say("Waiting for the cloud worker...");
                 var deadline = DateTime.UtcNow.AddMinutes(30);
                 while (DateTime.UtcNow < deadline)
                 {
                     ct.ThrowIfCancellationRequested();
-                    var status = await GetStatusAsync(baseUrl, token, jobId, ct);
-                    if (status == null)
-                        return null;
-                    if (status == "done")
+                    var state = await ReadStatusAsync(statusUrl, token, ct);
+                    if (state == "done")
                         break;
-                    if (status == "failed")
+                    if (state == "failed")
                     {
                         say("Cloud transcode failed; encoding locally instead.");
                         return null;
                     }
+                    // The first poll happens before the worker has written anything; that is not
+                    // an error, it just means "still queued".
                     await Task.Delay(3000, ct);
                 }
 
                 say("Downloading the transcoded file...");
-                using var response = await http.GetAsync(baseUrl + "/v1/jobs/" + jobId + "/result", ct);
-                if (!response.IsSuccessStatusCode)
+                using var result = await GetAsync(videoUrl, token, ct);
+                if (result == null || result.StatusCode != System.Net.HttpStatusCode.OK)
                 {
-                    say("Cloud result download failed (" + (int)response.StatusCode + "); encoding locally instead.");
+                    say("Cloud result download failed; encoding locally instead.");
                     return null;
                 }
-                return await response.Content.ReadAsByteArrayAsync();
+                return await result.Content.ReadAsByteArrayAsync();
             }
             catch (OperationCanceledException)
             {
@@ -84,38 +103,55 @@ namespace Lively.Common.Helpers.WallpaperEngine
             }
         }
 
-        private static async Task<string> SubmitAsync(string baseUrl, string token, string sourcePath,
-            int width, int height, int fps, int quality, Action<string> log, CancellationToken ct)
+        /// <summary>
+        /// {endpoint}/lazily/we/{itemId}/{w}x{h}f{fps}q{quality}/video.mp4 — the params key is
+        /// part of the path so a different preset maps to a different cached result.
+        /// </summary>
+        public static string BuildVideoUrl(string endpoint, string itemId,
+            int width, int height, int fps, int quality)
         {
-            log("Uploading " + Path.GetFileName(sourcePath) + " to the cloud worker...");
-            using var content = new StreamContent(File.OpenRead(sourcePath));
-            content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-            using var request = new HttpRequestMessage(HttpMethod.Post,
-                baseUrl + "/v1/jobs?width=" + width + "&height=" + height + "&fps=" + fps + "&quality=" + quality)
-            {
-                Content = content,
-            };
-            request.Headers.Add("X-Token", token);
-
-            using var response = await http.SendAsync(request, ct);
-            if (!response.IsSuccessStatusCode)
-            {
-                log("Cloud worker rejected the job (" + (int)response.StatusCode + "); encoding locally instead.");
-                return null;
-            }
-            var body = await response.Content.ReadAsStringAsync();
-            return JObject.Parse(body)["id"]?.ToString();
+            var root = (endpoint ?? string.Empty).TrimEnd('/');
+            return root + "/lazily/we/" + itemId + "/" +
+                   width + "x" + height + "f" + fps + "q" + quality + "/video.mp4";
         }
 
-        private static async Task<string> GetStatusAsync(string baseUrl, string token, string jobId, CancellationToken ct)
+        private static async Task<System.Net.Http.HttpResponseMessage> GetAsync(string url, string token, CancellationToken ct)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, baseUrl + "/v1/jobs/" + jobId);
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.Add("X-Token", token);
-            using var response = await http.SendAsync(request, ct);
-            if (!response.IsSuccessStatusCode)
+            var response = await http.SendAsync(request, ct);
+            return response;
+        }
+
+        private static string ParseStatusUrl(System.Net.Http.HttpResponseMessage response)
+        {
+            try
+            {
+                var body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JObject.Parse(body)["statusUrl"]?.ToString();
+            }
+            catch
+            {
                 return null;
-            var body = await response.Content.ReadAsStringAsync();
-            return JObject.Parse(body)["status"]?.ToString();
+            }
+        }
+
+        private static async Task<string> ReadStatusAsync(string url, string token, CancellationToken ct)
+        {
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                request.Headers.Add("X-Token", token);
+                using var response = await http.SendAsync(request, ct);
+                if (!response.IsSuccessStatusCode)
+                    return null;
+                var body = await response.Content.ReadAsStringAsync();
+                return JObject.Parse(body)["status"]?.ToString();
+            }
+            catch
+            {
+                return null;
+            }
         }
     }
 }

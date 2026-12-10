@@ -370,9 +370,12 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 byte[] cloudBytes = null;
                 if (!string.IsNullOrWhiteSpace(options.CloudEndpoint) && !string.IsNullOrWhiteSpace(options.CloudToken))
                 {
+                    // The worker pulls the item itself with steamcmd: sending the local path (or
+                    // the file) would make this machine upload exactly the bytes it is trying to
+                    // avoid processing.
                     log("Transcoding " + Path.GetFileName(sourceVideo) + " (" + SteamLibrary.FormatSize(before) + ") in the cloud...");
                     cloudBytes = await CloudTranscode.TryTranscodeAsync(options.CloudEndpoint, options.CloudToken,
-                        sourceVideo, options.Width, options.Height, options.Fps, options.Quality, log, token);
+                        item.Id, options.Width, options.Height, options.Fps, options.Quality, log, token);
                     if (cloudBytes != null && cloudBytes.Length > 0)
                     {
                         File.WriteAllBytes(output, cloudBytes);
