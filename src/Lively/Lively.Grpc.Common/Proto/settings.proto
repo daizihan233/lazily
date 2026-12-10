@@ -94,6 +94,11 @@ message SettingsDataModel {
     int32 workshop_transcode_quality = 82;
     double workshop_render_scale = 83;
     bool audio_muted = 84;
+    // Cloud transcode settings. These were persisted into the model but never crossed the gRPC
+    // boundary, so the UI saved them, the core dropped them, and the next read came back empty.
+    bool cloud_transcode_enabled = 85;
+    string cloud_transcode_endpoint = 86;
+    string cloud_transcode_token = 87;
 }
 
 message AppRulesSettings {

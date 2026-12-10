@@ -178,6 +178,9 @@ namespace Lively.RPC
             userSettings.Settings.WorkshopTranscodeFps = req.WorkshopTranscodeFps;
             userSettings.Settings.WorkshopTranscodeQuality = req.WorkshopTranscodeQuality;
             userSettings.Settings.WorkshopRenderScale = req.WorkshopRenderScale;
+            userSettings.Settings.CloudTranscodeEnabled = req.CloudTranscodeEnabled;
+            userSettings.Settings.CloudTranscodeEndpoint = req.CloudTranscodeEndpoint;
+            userSettings.Settings.CloudTranscodeToken = req.CloudTranscodeToken;
             //userSettings.Settings.SysTrayIcon = req.SysTrayIcon;
             userSettings.Settings.WebDebugPort = req.WebDebugPort;
             userSettings.Settings.AutoDetectOnlineStreams = req.AutoDetectOnlineStreams;
@@ -306,6 +309,9 @@ namespace Lively.RPC
                 WorkshopTranscodeFps = settings.WorkshopTranscodeFps,
                 WorkshopTranscodeQuality = settings.WorkshopTranscodeQuality,
                 WorkshopRenderScale = settings.WorkshopRenderScale,
+                CloudTranscodeEnabled = settings.CloudTranscodeEnabled,
+                CloudTranscodeEndpoint = settings.CloudTranscodeEndpoint ?? string.Empty,
+                CloudTranscodeToken = settings.CloudTranscodeToken ?? string.Empty,
                 WallpaperDirMoveExistingWallpaperNewDir = settings.WallpaperDirMoveExistingWallpaperNewDir,
                 SysTrayIcon = settings.SysTrayIcon,
                 WebDebugPort = settings.WebDebugPort,
