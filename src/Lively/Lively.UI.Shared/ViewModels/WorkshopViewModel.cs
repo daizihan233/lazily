@@ -56,9 +56,6 @@ namespace Lively.UI.Shared.ViewModels
             this.SteamAccountName = userSettings.Settings.SteamAccountName ?? string.Empty;
             this.SteamApiKey = userSettings.Settings.SteamApiKey ?? string.Empty;
             this.SteamProxyBase = userSettings.Settings.SteamProxyBase ?? string.Empty;
-            // The API helper is static, so the relay has to be pushed into it once here: every
-            // later search, details call and preview URL rewrite reads it from there.
-            SteamWebApi.ProxyBase = this.SteamProxyBase;
             this.TranscodeEnabled = userSettings.Settings.WorkshopTranscodeEnabled;
             // Settings written before these keys existed deserialize as 0; keep the control in range.
             var settings = userSettings.Settings;
@@ -593,6 +590,13 @@ namespace Lively.UI.Shared.ViewModels
         private async Task FetchOnlinePageAsync(string text, int page)
         {
             var key = (SteamApiKey ?? string.Empty).Trim();
+            // Re-read the relay on every search: the setting can be edited (or just saved) while
+            // the window is already open, and a constructor-time copy left those searches talking
+            // to Steam directly — which failed behind the wall and reported a network error.
+            var relay = (SteamProxyBase ?? string.Empty).Trim();
+            if (relay.Length == 0)
+                relay = (userSettings.Settings.SteamProxyBase ?? string.Empty).Trim();
+            SteamWebApi.ProxyBase = relay;
             IsBusy = true;
             StatusText = page > 1 ? "Loading page " + page + "..." : "Searching the workshop...";
             try
@@ -662,6 +666,7 @@ namespace Lively.UI.Shared.ViewModels
             StatusText = "Looking up " + itemId + "...";
             try
             {
+                SteamWebApi.ProxyBase = (SteamProxyBase ?? string.Empty).Trim();
                 var details = await SteamWebApi.GetDetailsAsync(new[] { itemId });
                 if (!details.TryGetValue(itemId, out var item))
                 {
