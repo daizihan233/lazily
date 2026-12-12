@@ -1317,6 +1317,7 @@ If still not working, close &amp; start Lively again/restart windows.
   <data name="WorkshopSearch.Text" xml:space="preserve"><value>Filter</value></data>
   <data name="WorkshopSearchBox.PlaceholderText" xml:space="preserve"><value>Item id, workshop link or title (filters the local list / searches online)</value></data>
   <data name="WorkshopApiKeyBox.PlaceholderText" xml:space="preserve"><value>Steam Web API key (optional)</value></data>
+  <data name="WorkshopSteamProxyBox.PlaceholderText" xml:space="preserve"><value>Steam relay address (optional, e.g. https://steam.example.workers.dev)</value></data>
   <data name="WorkshopSearchOnline.Content" xml:space="preserve"><value>Search online</value></data>
   <data name="WorkshopRecommend.Content" xml:space="preserve"><value>Browse popular</value></data>
   <data name="WorkshopLocal.Content" xml:space="preserve"><value>My library</value></data>

@@ -11,6 +11,12 @@ namespace Lively.Common.Helpers.WallpaperEngine
     /// <summary>
     /// Optional online workshop browsing. Steam's public search endpoint requires a personal
     /// Web API key, so this is disabled until the user pastes one in settings.
+    ///
+    /// Every request goes through <see cref="ProxyBase"/> when one is configured: a machine
+    /// behind an unreachable network can then browse the workshop without a proxy client, as
+    /// long as it can reach the relay. The relay maps /api/ and /web/ back onto Steam; the
+    /// image URLs it returns are rewritten to /img/ for the same reason, otherwise the result
+    /// list renders as empty frames.
     /// </summary>
     public static class SteamWebApi
     {
@@ -28,8 +34,54 @@ namespace Lively.Common.Helpers.WallpaperEngine
         /// </summary>
         public const string BrowseEndpoint = "https://steamcommunity.com/workshop/browse/";
 
+        /// <summary>
+        /// Optional relay root, e.g. https://steam.example.workers.dev. Empty means talk to Steam
+        /// directly. Set once per process from the saved settings.
+        /// </summary>
+        public static string ProxyBase { get; set; } = string.Empty;
+
         private static readonly Regex BrowseItemId = new Regex(
             @"sharedfiles/filedetails/\?id=(\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static bool HasProxy => !string.IsNullOrWhiteSpace(ProxyBase);
+
+        /// <summary>
+        /// Maps a direct Steam URL onto the relay. Returns the URL unchanged when no relay is
+        /// configured, so the direct path keeps behaving exactly as before.
+        /// </summary>
+        private static string Via(string url)
+        {
+            if (!HasProxy || string.IsNullOrEmpty(url))
+                return url;
+            var root = ProxyBase.TrimEnd('/');
+
+            if (url.StartsWith(SearchEndpoint, StringComparison.Ordinal))
+                return root + "/api" + url.Substring("https://api.steampowered.com".Length);
+            if (url.StartsWith(DetailsEndpoint, StringComparison.Ordinal))
+                return root + "/api" + url.Substring("https://api.steampowered.com".Length);
+            if (url.StartsWith(BrowseEndpoint, StringComparison.Ordinal))
+                return root + "/web" + url.Substring("https://steamcommunity.com".Length);
+            return url;
+        }
+
+        /// <summary>
+        /// Rewrites an image URL returned by Steam onto the relay's /img/ route. Without this the
+        /// search results carry hostnames the target machine cannot reach, and the whole grid
+        /// renders empty even though the metadata arrived fine.
+        /// </summary>
+        private static string ViaImage(string url)
+        {
+            if (!HasProxy || string.IsNullOrWhiteSpace(url))
+                return url;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+                return url;
+            if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+                return url;
+            // Already pointing at the relay: leave it alone so a doubled prefix cannot appear.
+            if (url.StartsWith(ProxyBase.TrimEnd('/') + "/img/", StringComparison.OrdinalIgnoreCase))
+                return url;
+            return ProxyBase.TrimEnd('/') + "/img/" + uri.Host + uri.PathAndQuery;
+        }
 
         /// <summary>
         /// Fills in title, preview and size for known ids. Unlike search this endpoint needs no
@@ -57,7 +109,7 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 try
                 {
                     using (var content = new FormUrlEncodedContent(form))
-                    using (var response = await http.PostAsync(DetailsEndpoint, content))
+                    using (var response = await http.PostAsync(Via(DetailsEndpoint), content))
                     {
                         if (!response.IsSuccessStatusCode)
                             continue;
@@ -74,7 +126,7 @@ namespace Lively.Common.Helpers.WallpaperEngine
                             {
                                 Id = id,
                                 Title = (string)entry["title"] ?? id,
-                                PreviewFile = (string)entry["preview_url"],
+                                PreviewFile = ViaImage((string)entry["preview_url"]),
                                 SizeBytes = (long?)entry["file_size"] ?? 0,
                                 // No local copy until it is downloaded.
                                 Directory = null,
@@ -113,7 +165,7 @@ namespace Lively.Common.Helpers.WallpaperEngine
                     "&return_metadata=true" +
                     (string.IsNullOrWhiteSpace(query) ? string.Empty : "&search_text=" + Uri.EscapeDataString(query.Trim()));
 
-                var json = await http.GetStringAsync(url);
+                var json = await http.GetStringAsync(Via(url));
                 var details = JObject.Parse(json)["response"]?["publishedfiledetails"] as JArray;
                 var results = new List<SteamLibrary.WorkshopItem>();
                 if (details == null)
@@ -130,7 +182,7 @@ namespace Lively.Common.Helpers.WallpaperEngine
                         Id = id,
                         Title = (string)entry["title"] ?? id,
                         ProjectFile = fileName,
-                        PreviewFile = (string)entry["preview_url"],
+                        PreviewFile = ViaImage((string)entry["preview_url"]),
                         SizeBytes = (long?)entry["file_size"] ?? 0,
                         // No local folder until it is downloaded.
                         Directory = null,
@@ -167,7 +219,7 @@ namespace Lively.Common.Helpers.WallpaperEngine
                     (text.Length == 0 ? string.Empty : "&searchtext=" + Uri.EscapeDataString(text)) +
                     "&browsesort=" + Uri.EscapeDataString(string.IsNullOrWhiteSpace(browseSort) ? "trend" : browseSort) +
                     "&section=readytouseitems&p=" + Math.Max(1, page);
-                var html = await http.GetStringAsync(url);
+                var html = await http.GetStringAsync(Via(url));
                 var ids = new List<string>();
                 foreach (Match match in BrowseItemId.Matches(html))
                     if (!ids.Contains(match.Groups[1].Value))

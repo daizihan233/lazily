@@ -99,6 +99,9 @@ message SettingsDataModel {
     bool cloud_transcode_enabled = 85;
     string cloud_transcode_endpoint = 86;
     string cloud_transcode_token = 87;
+    // Optional Steam relay root (e.g. a Cloudflare Worker). Lets a machine that cannot reach
+    // Steam browse the workshop without a proxy client.
+    string steam_proxy_base = 88;
 }
 
 message AppRulesSettings {

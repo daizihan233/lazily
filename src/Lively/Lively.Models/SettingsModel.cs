@@ -159,6 +159,13 @@ namespace Lively.Models
         /// <summary>Optional Steam Web API key; enables online workshop search.</summary>
         public string SteamApiKey { get; set; }
 
+        /// <summary>
+        /// Optional relay root that proxies Steam's workshop API and preview images, e.g.
+        /// https://steam.example.workers.dev. Empty talks to Steam directly; set it on machines
+        /// whose network cannot reach Steam, so browsing works without a proxy client.
+        /// </summary>
+        public string SteamProxyBase { get; set; }
+
         /// <summary>Repack embedded videos at a lower resolution when importing a workshop scene.</summary>
         public bool WorkshopTranscodeEnabled { get; set; }
 
@@ -278,6 +285,7 @@ namespace Lively.Models
             SteamInstallDirectory = string.Empty;
             SteamAccountName = string.Empty;
             SteamApiKey = string.Empty;
+            SteamProxyBase = string.Empty;
             WorkshopTranscodeEnabled = false;
             // 720p30 is the cheap default: most integrated GPUs can composite it at 60fps.
             WorkshopTranscodeWidth = 1280;

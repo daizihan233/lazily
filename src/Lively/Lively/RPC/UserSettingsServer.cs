@@ -172,6 +172,7 @@ namespace Lively.RPC
             userSettings.Settings.SteamInstallDirectory = req.SteamInstallDirectory;
             userSettings.Settings.SteamAccountName = req.SteamAccountName;
             userSettings.Settings.SteamApiKey = req.SteamApiKey;
+            userSettings.Settings.SteamProxyBase = req.SteamProxyBase ?? string.Empty;
             userSettings.Settings.WorkshopTranscodeEnabled = req.WorkshopTranscodeEnabled;
             userSettings.Settings.WorkshopTranscodeWidth = req.WorkshopTranscodeWidth;
             userSettings.Settings.WorkshopTranscodeHeight = req.WorkshopTranscodeHeight;
@@ -303,6 +304,7 @@ namespace Lively.RPC
                 SteamInstallDirectory = settings.SteamInstallDirectory ?? string.Empty,
                 SteamAccountName = settings.SteamAccountName ?? string.Empty,
                 SteamApiKey = settings.SteamApiKey ?? string.Empty,
+                SteamProxyBase = settings.SteamProxyBase ?? string.Empty,
                 WorkshopTranscodeEnabled = settings.WorkshopTranscodeEnabled,
                 WorkshopTranscodeWidth = settings.WorkshopTranscodeWidth,
                 WorkshopTranscodeHeight = settings.WorkshopTranscodeHeight,

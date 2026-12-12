@@ -1321,6 +1321,7 @@ Grid 网格：利用网格算法更精准地确定暂停时机</value>
   <data name="WorkshopSearch.Text" xml:space="preserve"><value>筛选</value></data>
   <data name="WorkshopSearchBox.PlaceholderText" xml:space="preserve"><value>作品 id、工坊链接或标题（筛选本地列表 / 在线搜索）</value></data>
   <data name="WorkshopApiKeyBox.PlaceholderText" xml:space="preserve"><value>Steam Web API 密钥（可选）</value></data>
+  <data name="WorkshopSteamProxyBox.PlaceholderText" xml:space="preserve"><value>Steam 反代地址（可选，例如 https://steam.example.workers.dev）</value></data>
   <data name="WorkshopSearchOnline.Content" xml:space="preserve"><value>在线搜索</value></data>
   <data name="WorkshopRecommend.Content" xml:space="preserve"><value>推荐热门</value></data>
   <data name="WorkshopLocal.Content" xml:space="preserve"><value>本地列表</value></data>

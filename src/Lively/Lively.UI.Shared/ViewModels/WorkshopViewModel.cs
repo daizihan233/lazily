@@ -55,6 +55,10 @@ namespace Lively.UI.Shared.ViewModels
             this.SteamDirectory = userSettings.Settings.SteamInstallDirectory ?? string.Empty;
             this.SteamAccountName = userSettings.Settings.SteamAccountName ?? string.Empty;
             this.SteamApiKey = userSettings.Settings.SteamApiKey ?? string.Empty;
+            this.SteamProxyBase = userSettings.Settings.SteamProxyBase ?? string.Empty;
+            // The API helper is static, so the relay has to be pushed into it once here: every
+            // later search, details call and preview URL rewrite reads it from there.
+            SteamWebApi.ProxyBase = this.SteamProxyBase;
             this.TranscodeEnabled = userSettings.Settings.WorkshopTranscodeEnabled;
             // Settings written before these keys existed deserialize as 0; keep the control in range.
             var settings = userSettings.Settings;
@@ -99,6 +103,13 @@ namespace Lively.UI.Shared.ViewModels
 
         [ObservableProperty]
         private string steamApiKey = string.Empty;
+
+        /// <summary>
+        /// Optional relay root for Steam's workshop API and preview images. Required on machines
+        /// whose network cannot reach Steam; empty talks to Steam directly.
+        /// </summary>
+        [ObservableProperty]
+        private string steamProxyBase = string.Empty;
 
         [ObservableProperty]
         private string searchText = string.Empty;
@@ -361,6 +372,9 @@ namespace Lively.UI.Shared.ViewModels
             settings.CloudTranscodeEnabled = CloudTranscodeEnabled;
             settings.CloudTranscodeEndpoint = (CloudTranscodeEndpoint ?? string.Empty).Trim();
             settings.CloudTranscodeToken = (CloudTranscodeToken ?? string.Empty).Trim();
+            settings.SteamProxyBase = (SteamProxyBase ?? string.Empty).Trim();
+            // Keep the static helper in step the moment the box changes, not only on next launch.
+            SteamWebApi.ProxyBase = settings.SteamProxyBase;
             await userSettings.SaveAsync<SettingsModel>();
         }
 

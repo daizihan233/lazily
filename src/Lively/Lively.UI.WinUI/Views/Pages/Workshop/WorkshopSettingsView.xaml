@@ -30,6 +30,12 @@
                 <TextBox
                     x:Uid="WorkshopApiKeyBox"
                     Text="{Binding SteamApiKey, Mode=TwoWay}" />
+                <!--  Optional relay: for machines whose network cannot reach Steam, so browsing
+                      works without a proxy client. Empty talks to Steam directly.  -->
+                <TextBox
+                    x:Uid="WorkshopSteamProxyBox"
+                    PlaceholderText="Steam relay address (optional)"
+                    Text="{Binding SteamProxyBase, Mode=TwoWay}" />
             </StackPanel>
 
             <!--  Local transcode  -->
