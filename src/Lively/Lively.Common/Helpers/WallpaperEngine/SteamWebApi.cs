@@ -40,6 +40,26 @@ namespace Lively.Common.Helpers.WallpaperEngine
         /// </summary>
         public static string ProxyBase { get; set; } = string.Empty;
 
+        /// <summary>
+        /// Image host derived from <see cref="ProxyBase"/>. The relay serves images from a second
+        /// hostname so a cached image can never be confused with an API response; when the base
+        /// does not follow that shape the images simply ride on the same host through /img/.
+        /// </summary>
+        private static string ImageBase
+        {
+            get
+            {
+                if (!HasProxy)
+                    return string.Empty;
+                var root = ProxyBase.TrimEnd('/');
+                // steam.example.cc -> steam-image.example.cc
+                const string prefix = "https://steam.";
+                if (root.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    return "https://steam-image." + root.Substring(prefix.Length);
+                return root;
+            }
+        }
+
         private static readonly Regex BrowseItemId = new Regex(
             @"sharedfiles/filedetails/\?id=(\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
@@ -80,7 +100,12 @@ namespace Lively.Common.Helpers.WallpaperEngine
             // Already pointing at the relay: leave it alone so a doubled prefix cannot appear.
             if (url.StartsWith(ProxyBase.TrimEnd('/') + "/img/", StringComparison.OrdinalIgnoreCase))
                 return url;
-            return ProxyBase.TrimEnd('/') + "/img/" + uri.Host + uri.PathAndQuery;
+            // A dedicated image host takes the bare `<host>/<path>`; otherwise the main host
+            // needs the /img/ prefix to distinguish it from an API call.
+            var imageBase = ImageBase;
+            if (imageBase != ProxyBase.TrimEnd('/'))
+                return imageBase + "/" + uri.Host + uri.PathAndQuery;
+            return imageBase + "/img/" + uri.Host + uri.PathAndQuery;
         }
 
         /// <summary>
