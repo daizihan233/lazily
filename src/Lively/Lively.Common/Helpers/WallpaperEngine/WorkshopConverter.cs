@@ -85,21 +85,35 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 log("Preparing this wallpaper in the cloud (no local download)...");
                 var staged = await CloudTranscode.FetchBundleAsync(options.CloudEndpoint, options.CloudToken,
                     item.Id, options.Width, options.Height, options.Fps, options.Quality, log, token);
-                var stagedItem = staged == null ? null : SteamLibrary.ReadProject(staged, item.Id);
-                if (stagedItem != null)
+                // Report what actually went wrong. Collapsing every cause into "the worker produced
+                // nothing" is why a wrong token, a dead worker and a bad bundle were all the same
+                // message with the same useless advice.
+                if (!staged.Ok)
                 {
-                    item = stagedItem;
-                    stagedFromCloud = true;
-                }
-                else
-                {
+                    log("Cloud import failed: " + staged.Error);
                     return new Result
                     {
                         Ok = false,
-                        Reason = "Cloud transcode is configured but the worker produced nothing. " +
-                                 "Fix the cloud setup or download the item locally first.",
+                        Reason = "Cloud transcode failed: " + staged.Error +
+                                 ". Download the item locally first to import it without the cloud worker.",
                     };
                 }
+
+                var stagedItem = SteamLibrary.ReadProject(staged.Folder, item.Id);
+                if (stagedItem == null)
+                {
+                    var projectPath = Path.Combine(staged.Folder, "project.json");
+                    try { Directory.Delete(staged.Folder, true); } catch { }
+                    return new Result
+                    {
+                        Ok = false,
+                        Reason = "The cloud worker delivered a bundle without a readable project.json (" +
+                                 projectPath + "). Download the item locally first to import it without " +
+                                 "the cloud worker.",
+                    };
+                }
+                item = stagedItem;
+                stagedFromCloud = true;
             }
             if (item.Kind == "unknown")
                 return new Result { Ok = false, Reason = "Unsupported project type: " + item.ProjectType };
@@ -270,7 +284,7 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 log("Rebuilding scene.pkg in the cloud...");
                 var cloudPkg = await CloudTranscode.TryTranscodeAsync(options.CloudEndpoint, options.CloudToken,
                     item.Id, options.Width, options.Height, options.Fps, options.Quality, "scene.pkg", log, token);
-                if (cloudPkg != null && cloudPkg.Length > 0)
+                if (cloudPkg.Ok && cloudPkg.Bytes != null && cloudPkg.Bytes.Length > 0)
                 {
                     // Companion files (preview, fonts) still come from the workshop folder; only
                     // the package itself is replaced.
@@ -283,11 +297,11 @@ namespace Lively.Common.Helpers.WallpaperEngine
                             continue;
                         File.Copy(file, Path.Combine(dataDir, name), true);
                     }
-                    File.WriteAllBytes(Path.Combine(dataDir, "scene.pkg"), cloudPkg);
-                    log("scene.pkg rebuilt in the cloud: " + SteamLibrary.FormatSize(cloudPkg.LongLength));
+                    File.WriteAllBytes(Path.Combine(dataDir, "scene.pkg"), cloudPkg.Bytes);
+                    log("scene.pkg rebuilt in the cloud: " + SteamLibrary.FormatSize(cloudPkg.Bytes.LongLength));
                     return;
                 }
-                log("Cloud scene rebuild unavailable; rebuilding locally instead.");
+                log("Cloud scene rebuild unavailable (" + cloudPkg.Error + "); rebuilding locally instead.");
             }
 
             if (string.IsNullOrEmpty(ffmpeg))
@@ -459,22 +473,22 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 // Cloud first when configured: a weak machine may take minutes per 100s of 1440p60,
                 // and the worker returns the same file the local encoder would have produced.
                 // Any remote failure falls through to ffmpeg, so this is never a hard dependency.
-                byte[] cloudBytes = null;
                 if (!string.IsNullOrWhiteSpace(options.CloudEndpoint) && !string.IsNullOrWhiteSpace(options.CloudToken))
                 {
                     // The worker pulls the item itself with steamcmd: sending the local path (or
                     // the file) would make this machine upload exactly the bytes it is trying to
                     // avoid processing.
                     log("Transcoding " + Path.GetFileName(sourceVideo) + " (" + SteamLibrary.FormatSize(before) + ") in the cloud...");
-                    cloudBytes = await CloudTranscode.TryTranscodeAsync(options.CloudEndpoint, options.CloudToken,
+                    var cloud = await CloudTranscode.TryTranscodeAsync(options.CloudEndpoint, options.CloudToken,
                         item.Id, options.Width, options.Height, options.Fps, options.Quality, "video.mp4", log, token);
-                    if (cloudBytes != null && cloudBytes.Length > 0)
+                    if (cloud.Ok && cloud.Bytes != null && cloud.Bytes.Length > 0)
                     {
-                        File.WriteAllBytes(output, cloudBytes);
+                        File.WriteAllBytes(output, cloud.Bytes);
                         log("Cloud transcode finished: " + SteamLibrary.FormatSize(before) + " -> " +
-                            SteamLibrary.FormatSize(cloudBytes.LongLength));
+                            SteamLibrary.FormatSize(cloud.Bytes.LongLength));
                         return true;
                     }
+                    log("Cloud transcode failed: " + cloud.Error + ".");
                 }
 
                 // No local encoder to fall back to: the cloud attempt above already failed, so
