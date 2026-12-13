@@ -17,16 +17,22 @@ namespace Lively.UI.WinUI.Behaviors
     /// </summary>
     public static class AutoScrollToEndBehavior
     {
+        /// <summary>
+        /// Enabled on a control that is always in the tree (a sibling of the collapsed log),
+        /// which then locates its ScrollViewer sibling. Anchoring on the ScrollViewer itself
+        /// does not work: a collapsed element never raises Loaded, so the handler installed
+        /// there never ran and the log never followed.
+        /// </summary>
         public static readonly DependencyProperty IsEnabledProperty =
             DependencyProperty.RegisterAttached("IsEnabled", typeof(bool), typeof(AutoScrollToEndBehavior),
                 new PropertyMetadata(false, OnIsEnabledChanged));
 
-        public static bool GetIsEnabled(ScrollViewer element)
+        public static bool GetIsEnabled(FrameworkElement element)
         {
             return (bool)element.GetValue(IsEnabledProperty);
         }
 
-        public static void SetIsEnabled(ScrollViewer element, bool value)
+        public static void SetIsEnabled(FrameworkElement element, bool value)
         {
             element.SetValue(IsEnabledProperty, value);
         }
@@ -36,47 +42,81 @@ namespace Lively.UI.WinUI.Behaviors
 
         private static void OnIsEnabledChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
-            if (d is not ScrollViewer viewer)
+            if (d is not FrameworkElement anchor)
                 return;
 
-            viewer.Loaded -= Viewer_Loaded;
+            anchor.Loaded -= Anchor_Loaded;
             if (e.NewValue is true)
-                viewer.Loaded += Viewer_Loaded;
+                anchor.Loaded += Anchor_Loaded;
         }
 
-        private static void Viewer_Loaded(object sender, RoutedEventArgs e)
+        private static void Anchor_Loaded(object sender, RoutedEventArgs e)
         {
-            if (sender is not ScrollViewer viewer)
+            if (sender is not FrameworkElement anchor)
                 return;
 
-            // The log TextBlock only exists once the template is applied, so it is looked up here
-            // rather than assumed at parse time.
+            // The log lives next to the anchor in the same panel, not inside it.
+            var viewer = FindSiblingLog(anchor);
+            if (viewer == null)
+                return;
             var text = FindDescendant<TextBlock>(viewer);
             if (text == null)
                 return;
 
-            // Opening a log that already contains lines should show its end, not its beginning:
-            // ScrollableHeight is 0 before the first layout, so the first update is forced.
+            // Opening a log that already has lines should show its end: ScrollableHeight is 0
+            // before the first layout, so the first update scrolls unconditionally.
             var hasScrolledOnce = false;
 
-            var token = 0L;
-            token = text.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
+            var token = text.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
             {
-                // Judge "was the user at the bottom" against the position from *before* the new
-                // text grew the extent, which is why the scroll happens on the next tick.
                 var wasAtBottom = !hasScrolledOnce ||
                     viewer.ScrollableHeight - viewer.VerticalOffset <= BottomThreshold;
                 if (!wasAtBottom)
                     return;
                 hasScrolledOnce = true;
+                // After layout: the extent only grows once the new text has been measured.
                 viewer.DispatcherQueue.TryEnqueue(() =>
                     viewer.ChangeView(null, viewer.ScrollableHeight, null, true));
             });
 
-            viewer.Unloaded += (_, _) =>
+            // The anchor loads while the log is still collapsed, so its extent is 0 and the first
+            // scroll above lands on nothing. Becoming visible changes the size once, and that is
+            // the moment the existing lines finally have a height to scroll through.
+            var wasVisible = false;
+            viewer.SizeChanged += (_, _) =>
             {
-                text.UnregisterPropertyChangedCallback(TextBlock.TextProperty, token);
+                // Only the transition into view, not every resize: re-scrolling on a later
+                // resize would pull the user back out of the lines they scrolled up to read.
+                var isVisible = viewer.Visibility == Visibility.Visible && viewer.ScrollableHeight > 0;
+                if (isVisible && !wasVisible)
+                    viewer.DispatcherQueue.TryEnqueue(() =>
+                        viewer.ChangeView(null, viewer.ScrollableHeight, null, true));
+                wasVisible = isVisible;
             };
+
+            text.Unloaded += (_, _) => text.UnregisterPropertyChangedCallback(TextBlock.TextProperty, token);
+        }
+
+        /// <summary>
+        /// Finds the log ScrollViewer by walking up to the nearest panel that contains one.
+        /// Sibling order is not relied on: the anchor only has to be in the same container as
+        /// the log, which is true for the progress line and its log in one StackPanel.
+        /// </summary>
+        private static ScrollViewer FindSiblingLog(FrameworkElement anchor)
+        {
+            var current = VisualTreeHelper.GetParent(anchor);
+            for (var depth = 0; current != null && depth < 6; depth++, current = VisualTreeHelper.GetParent(current))
+            {
+                if (current is not Panel panel)
+                    continue;
+                foreach (var child in panel.Children)
+                    if (child is ScrollViewer viewer)
+                        return viewer;
+                var nested = FindDescendant<ScrollViewer>(current as DependencyObject);
+                if (nested != null)
+                    return nested;
+            }
+            return null;
         }
 
         private static T FindDescendant<T>(DependencyObject root) where T : DependencyObject

@@ -134,7 +134,11 @@
                                 Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"
                                 Style="{ThemeResource CaptionTextBlockStyle}"
                                 Text="{Binding SizeText}" />
+                            <!--  Auto-scroll anchor: this line is always in the tree, unlike the
+                                  log and its toggle, both of which start collapsed and therefore
+                                  never raise Loaded until it is too late.  -->
                             <TextBlock
+                                behaviors:AutoScrollToEndBehavior.IsEnabled="True"
                                 Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"
                                 Style="{ThemeResource CaptionTextBlockStyle}"
                                 Text="{Binding ProgressText}" />
@@ -149,7 +153,6 @@
                             <ScrollViewer
                                 MaxHeight="180"
                                 VerticalScrollBarVisibility="Auto"
-                                behaviors:AutoScrollToEndBehavior.IsEnabled="True"
                                 Visibility="{Binding IsLogExpanded, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <TextBlock
                                     FontFamily="Consolas"
