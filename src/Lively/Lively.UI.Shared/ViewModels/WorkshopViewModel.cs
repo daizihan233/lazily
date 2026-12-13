@@ -510,6 +510,11 @@ namespace Lively.UI.Shared.ViewModels
                 model.IsImported = true;
                 model.ProgressText = "Imported";
                 StatusText = "Imported: " + model.Item.Title;
+                // The row only swaps a button caption on success, which is easy to miss after a
+                // long import. Confirm it, the same way a failure already gets a dialog.
+                await dialogService.ShowDialogAsync(
+                    "Imported to your library:\n\n" + model.Item.Title,
+                    "Import finished", "OK");
             }
             catch (OperationCanceledException)
             {

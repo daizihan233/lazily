@@ -141,11 +141,13 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 string statusUrl;
                 using (first)
                 {
-                    // Already encoded: the edge function streams the finished file.
+                    // Already encoded: the edge function redirects to the finished file, which
+                    // means this path downloads the whole artifact too. It used to read it
+                    // silently, so a cached 55 MB result showed no movement at all.
                     if (first.StatusCode == HttpStatusCode.OK)
                     {
                         say("Cloud worker already had this result; downloading...");
-                        return new CloudResult { Bytes = await first.Content.ReadAsByteArrayAsync() };
+                        return new CloudResult { Bytes = await ReadWithProgressAsync(first, say, ct) };
                     }
 
                     var body = await first.Content.ReadAsStringAsync();
@@ -164,6 +166,7 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 var deadline = started.AddMinutes(30);
                 var lastChange = (DateTime?)null;
                 var lastLine = string.Empty;
+                var resultUrl = (string)null;
                 var done = false;
                 while (DateTime.UtcNow < deadline)
                 {
@@ -176,6 +179,9 @@ namespace Lively.Common.Helpers.WallpaperEngine
                                         (string.IsNullOrWhiteSpace(state.Error) ? state.Describe() : state.Error));
                         if (state.State == "done")
                         {
+                            // The finished status names the artifact; falling back to the
+                            // artifact path keeps older deployments working.
+                            resultUrl = string.IsNullOrWhiteSpace(state.ResultUrl) ? artifactUrl : state.ResultUrl;
                             done = true;
                             break;
                         }
@@ -208,12 +214,18 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 if (!done)
                     return Fail("the cloud job did not finish within 30 minutes; last state was \"" + lastLine + "\"");
 
+                // The result URL points at the CDN, which serves the object itself: sending the
+                // token there would leak it to a host that has no use for it, and the CDN
+                // authenticates to OSS on its own.
+                var onCdn = resultUrl != null && !resultUrl.StartsWith(endpoint.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
                 say("Downloading the transcoded file...");
-                using var result = await GetAsync(artifactUrl, token, ct);
+                using var result = onCdn
+                    ? await GetAsync(resultUrl, null, ct)
+                    : await GetAsync(resultUrl ?? artifactUrl, token, ct);
                 if (result.StatusCode != HttpStatusCode.OK)
                     return Fail("the worker reported done but its result could not be downloaded " +
                                 "(" + (int)result.StatusCode + ")");
-                return new CloudResult { Bytes = await result.Content.ReadAsByteArrayAsync() };
+                return new CloudResult { Bytes = await ReadWithProgressAsync(result, say, ct) };
             }
             catch (OperationCanceledException)
             {
@@ -228,6 +240,67 @@ namespace Lively.Common.Helpers.WallpaperEngine
         private static CloudResult Fail(string error)
         {
             return new CloudResult { Error = error };
+        }
+
+        /// <summary>
+        /// Reads a response body while reporting how much has arrived. A finished import
+        /// downloads tens of megabytes and the old code awaited the whole thing silently, so the
+        /// last thing the user saw was "Downloading..." with no sign of movement — long enough
+        /// to look hung on a slow link.
+        ///
+        /// The progress line is only emitted when the rounded percentage changes, which keeps it
+        /// to a handful of updates instead of one per chunk.
+        /// </summary>
+        private static async Task<byte[]> ReadWithProgressAsync(HttpResponseMessage response, Action<string> say, CancellationToken ct)
+        {
+            var total = response.Content.Headers.ContentLength;
+            using var stream = await response.Content.ReadAsStreamAsync();
+            // Unknown length: fall back to a growable buffer and report the running byte count.
+            if (total == null || total <= 0)
+            {
+                using var unbounded = new MemoryStream();
+                var buffer = new byte[81920];
+                long received = 0;
+                var lastReported = -1;
+                int read;
+                while ((read = await stream.ReadAsync(buffer, 0, buffer.Length, ct)) > 0)
+                {
+                    unbounded.Write(buffer, 0, read);
+                    received += read;
+                    var mb = (int)(received / (1024 * 1024));
+                    if (mb != lastReported)
+                    {
+                        lastReported = mb;
+                        say("Downloading the cloud result: " + mb + " MB...");
+                    }
+                }
+                return unbounded.ToArray();
+            }
+
+            var bytes = new byte[total.Value];
+            var offset = 0;
+            var chunk = new byte[81920];
+            var lastPercent = -1;
+            while (offset < bytes.Length)
+            {
+                ct.ThrowIfCancellationRequested();
+                var want = Math.Min(chunk.Length, bytes.Length - offset);
+                var got = await stream.ReadAsync(chunk, 0, want, ct);
+                if (got <= 0)
+                    break; // truncated response: the caller sees a short array and fails loudly
+                Buffer.BlockCopy(chunk, 0, bytes, offset, got);
+                offset += got;
+                var percent = (int)(offset * 100L / bytes.Length);
+                if (percent != lastPercent)
+                {
+                    lastPercent = percent;
+                    say("Downloading the cloud result: " + percent + "% (" +
+                        SteamLibrary.FormatSize(offset) + " / " + SteamLibrary.FormatSize(bytes.Length) + ")");
+                }
+            }
+            if (offset != bytes.Length)
+                throw new IOException("download ended at " + offset + " of " + bytes.Length + " bytes");
+            return bytes;
         }
 
         /// <summary>
@@ -275,7 +348,11 @@ namespace Lively.Common.Helpers.WallpaperEngine
         private static async Task<HttpResponseMessage> GetAsync(string url, string token, CancellationToken ct)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.Add("X-Token", token);
+            // Null means "this hop is the CDN, not the edge function": the token authenticates
+            // the job API only, and sending it to the CDN would hand the secret to a host that
+            // does not need it.
+            if (!string.IsNullOrEmpty(token))
+                request.Headers.Add("X-Token", token);
             return await http.SendAsync(request, ct);
         }
 
@@ -290,6 +367,7 @@ namespace Lively.Common.Helpers.WallpaperEngine
             public string Percent;
             public string Position;
             public string Error;
+            public string ResultUrl;
 
             public string Describe()
             {
@@ -322,6 +400,7 @@ namespace Lively.Common.Helpers.WallpaperEngine
                     Percent = json["percent"]?.ToString(),
                     Position = json["position"]?.ToString(),
                     Error = json["error"]?.ToString(),
+                    ResultUrl = json["resultUrl"]?.ToString(),
                 };
             }
             catch
