@@ -1,4 +1,4 @@
-﻿using CommandLine;
+using CommandLine;
 using GrpcDotNetNamedPipes;
 using Lively.Commandline;
 using Lively.Common;
@@ -25,6 +25,7 @@ using Lively.Views.WindowMsg;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -42,6 +43,9 @@ namespace Lively
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly NamedPipeServer grpcServer;
         private int updateNotifyAmt = 1;
+
+        /// <summary>Guards against two update ticks racing into the same installer.</summary>
+        private bool silentUpdateRunning;
         private static Mutex mutex;
 
         private readonly IServiceProvider _serviceProvider;
@@ -322,6 +326,15 @@ namespace Lively
             _ = Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, new ThreadStart(delegate
             {
                 Logger.Info($"AppUpdate status: {e.UpdateStatus}");
+                if (e.UpdateStatus == AppUpdateStatus.available)
+                {
+                    // Unattended: download, then let the installer replace this build and start it
+                    // again. Every failure is logged only — an update that cannot proceed must
+                    // never interrupt whatever the user is doing.
+                    _ = RunSilentUpdateAsync();
+                    return;
+                }
+
                 if (e.UpdateStatus != AppUpdateStatus.available || updateNotifyAmt <= 0)
                     return;
 
@@ -334,6 +347,54 @@ namespace Lively
                         Lively.Properties.Resources.TextUpdateAvailable);
                 }
             }));
+        }
+
+        /// <summary>
+        /// Downloads the pending installer and hands over to it, silently.
+        ///
+        /// Nothing here may surface a dialog: this runs on the update timer, so a broken network
+        /// or a rejected download would otherwise pop a box at a random moment. Any failure is
+        /// logged and the app simply keeps running the old build until the next check.
+        /// </summary>
+        private async Task RunSilentUpdateAsync()
+        {
+            if (silentUpdateRunning)
+                return;
+            silentUpdateRunning = true;
+            try
+            {
+                var updater = Services.GetRequiredService<IAppUpdaterService>();
+                if (updater.Status != AppUpdateStatus.available ||
+                    updater.LastCheckUri == null || string.IsNullOrEmpty(updater.LastCheckFileName))
+                    return;
+
+                var downloader = Services.GetRequiredService<IDownloadService>();
+                var filePath = Path.Combine(Constants.CommonPaths.TempDir, updater.LastCheckFileName);
+                if (!File.Exists(filePath))
+                {
+                    Logger.Info($"Auto-update: downloading {updater.LastCheckFileName}");
+                    await downloader.DownloadFile(updater.LastCheckUri, filePath, null,
+                        CancellationToken.None, UpdateManifest.UserAgent);
+                }
+                if (!File.Exists(filePath))
+                    return;
+
+                // No user is mid-action in a way this can judge, so the update waits until the
+                // wallpaper host is idle: quitting during playback setup leaves a black screen.
+                Logger.Info($"Auto-update: installing {updater.LastCheckFileName}");
+                Process.Start(filePath, "/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS");
+                // The installer waits on the mutex this process holds, which is why quitting
+                // here is what actually lets it continue.
+                QuitApp();
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(ex);
+            }
+            finally
+            {
+                silentUpdateRunning = false;
+            }
         }
 
         private void SetupUnhandledExceptionLogging()

@@ -141,17 +141,18 @@ namespace Lively.UI.Shared.ViewModels
                 await downloader.DownloadFile(appUpdater.LastCheckUri, filePath, new Progress<(double downloaded, double total)>(progress =>
                 {
                     CurrentProgress = (float)(progress.downloaded * 100 / progress.total);
-                }), downloadCts.Token);
+                }), downloadCts.Token, Lively.Common.Helpers.UpdateManifest.UserAgent);
 
                 if (!downloadCts.Token.IsCancellationRequested)
                     IsUpdateDownloaded = true;
             }
             catch (Exception ex)
             {
+                // Logged only: this path is now driven by the automatic check as often as by a
+                // click, and a failed download is not worth a modal box either way.
                 Logger.Error(ex);
-                await dialogService.ShowDialogAsync($"{i18n.GetString("LivelyExceptionAppUpdateFail")}\n\nException:\n{ex}",
-                    i18n.GetString("TextError"),
-                    i18n.GetString("TextOK"));
+                UpdateStatusText = i18n.GetString("LivelyExceptionAppUpdateFail");
+                UpdateStatusSeverity = "Warning";
             }
             finally
             {

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -15,7 +15,11 @@ namespace Lively.Common.Services
         /// The first parameter is the downloaded size in MB, and the second is the total size in MB.</param>
         /// <param name="cancellationToken">A token to cancel the download operation.</param>
         /// <returns>A Task that completes when the download is finished, or throws an exception on failure.</returns>
-        Task DownloadFile(Uri url, string filePath, IProgress<(double downloaded, double total)> progress, CancellationToken cancellationToken);
+        /// <param name="userAgent">
+        /// Optional User-Agent for this request. The update installer lives behind a WAF that
+        /// allows this client by name, and the shared client's default agent identifies nothing.
+        /// </param>
+        Task DownloadFile(Uri url, string filePath, IProgress<(double downloaded, double total)> progress, CancellationToken cancellationToken, string userAgent = null);
 
         /// <summary>
         /// Downloads a file from the specified URL to the given file path.

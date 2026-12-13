@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
@@ -16,7 +16,7 @@ namespace Lively.Common.Services
             this.httpClientFactory = httpClientFactory;
         }
 
-        public async Task DownloadFile(Uri url, string filePath, IProgress<(double downloaded, double total)> progress, CancellationToken cancellationToken)
+        public async Task DownloadFile(Uri url, string filePath, IProgress<(double downloaded, double total)> progress, CancellationToken cancellationToken, string userAgent = null)
         {
             try
             {
@@ -25,7 +25,7 @@ namespace Lively.Common.Services
                     Directory.CreateDirectory(directory);
 
                 using var stream = File.Create(filePath);
-                await DownloadFileAsync(url, stream, cancellationToken, (downloadedBytes, totalBytes) =>
+                await DownloadFileAsync(url, stream, cancellationToken, userAgent, (downloadedBytes, totalBytes) =>
                 {
                     var downloadedInMB = Math.Truncate(ByteToMegabyte(downloadedBytes));
                     var totalInMB = Math.Truncate(ByteToMegabyte(totalBytes));
@@ -64,7 +64,8 @@ namespace Lively.Common.Services
         /// <param name="cancellationToken">An optional CancellationToken that can be used to cancel the in-progress download.</param>
         /// <param name="progressCallback">If not null, will be called as the download progress. The first parameter will be the number of bytes downloaded so far, and the second the total size of the expected file after download.</param>
         /// <returns>A task that is completed once the download is complete.</returns>
-        private async Task DownloadFileAsync(Uri uri, Stream toStream, CancellationToken cancellationToken = default, Action<long, long> progressCallback = null)
+        private async Task DownloadFileAsync(Uri uri, Stream toStream, CancellationToken cancellationToken = default,
+            string userAgent = null, Action<long, long> progressCallback = null)
         {
             if (uri == null)
                 throw new ArgumentNullException(nameof(uri));
@@ -72,6 +73,8 @@ namespace Lively.Common.Services
                 throw new ArgumentNullException(nameof(toStream));
 
             using var client = httpClientFactory.CreateClient();
+            if (!string.IsNullOrWhiteSpace(userAgent))
+                client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", userAgent);
             using HttpResponseMessage response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
 
             if (progressCallback != null)

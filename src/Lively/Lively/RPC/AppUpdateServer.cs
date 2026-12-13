@@ -1,4 +1,4 @@
-﻿using Google.Protobuf.WellKnownTypes;
+using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Lively.Common;
 using Lively.Common.Helpers;
@@ -10,8 +10,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows;
-using System.Windows.Threading;
 
 namespace Lively.RPC
 {
@@ -74,10 +72,9 @@ namespace Lively.RPC
                 }
                 catch (Exception ex)
                 {
-                    Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Normal, new ThreadStart(delegate
-                    {
-                        MessageBox.Show($"{Properties.Resources.LivelyExceptionAppUpdateFail}\n\nException:\n{ex}", Properties.Resources.TextError, MessageBoxButton.OK, MessageBoxImage.Error);
-                    }));
+                    // Silent by design: the update runs unattended, so a failure here must leave
+                    // the old build running rather than interrupt the user with a modal box.
+                    Logger.Error(ex);
                 }
             }
             catch (Exception ex)
@@ -103,7 +100,7 @@ namespace Lively.RPC
                 var (SetupUri, SetupFileName, _) = await updater.GetLatestRelease(isRequestedBetaChannel);
                 var filePath = Path.Combine(Constants.CommonPaths.TempDir, SetupFileName);
 
-                await downloader.DownloadFile(SetupUri, filePath, null, context.CancellationToken);
+                await downloader.DownloadFile(SetupUri, filePath, null, context.CancellationToken, UpdateManifest.UserAgent);
                 // Run setup in silent mode.
                 Process.Start(filePath, "/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS");
                 // Inno installer will auto retry, waiting for application exit.
