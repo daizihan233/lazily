@@ -2,6 +2,7 @@
     x:Class="Lively.UI.WinUI.Views.Pages.Workshop.WorkshopView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:behaviors="using:Lively.UI.WinUI.Behaviors"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:converters="using:CommunityToolkit.WinUI.Converters"
     xmlns:customconverters="using:Lively.UI.WinUI.Helpers.Converters"
@@ -147,8 +148,9 @@
                                 Visibility="{Binding LogText, Converter={StaticResource StringVisibilityConverter}}" />
                             <ScrollViewer
                                 MaxHeight="180"
-                                Visibility="{Binding IsLogExpanded, Converter={StaticResource BoolToVisibilityConverter}}"
-                                VerticalScrollBarVisibility="Auto">
+                                VerticalScrollBarVisibility="Auto"
+                                behaviors:AutoScrollToEndBehavior.IsEnabled="True"
+                                Visibility="{Binding IsLogExpanded, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <TextBlock
                                     FontFamily="Consolas"
                                     IsTextSelectionEnabled="True"
