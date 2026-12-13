@@ -124,9 +124,9 @@ namespace Lively.Common.Helpers.WallpaperEngine
             if (string.IsNullOrWhiteSpace(itemId))
                 return Fail("no workshop id to ask the cloud worker for");
 
-            // status.json is the only endpoint this client talks to. It answers the same JSON
-            // shape whether the result is cached, running or absent, so there is no redirect to
-            // follow and no artifact path to probe: "done" alone means the bytes exist.
+            // status.json is the only endpoint this client talks to. It is the worker's own
+            // status passed through — this client does not decide whether a result exists; it
+            // reads what the worker last wrote. No redirect to follow, no artifact path to probe.
             var statusUrl = BuildStatusUrl(endpoint, itemId, width, height, fps, quality);
             try
             {
