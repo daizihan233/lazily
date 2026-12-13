@@ -124,41 +124,45 @@ namespace Lively.Common.Helpers.WallpaperEngine
             if (string.IsNullOrWhiteSpace(itemId))
                 return Fail("no workshop id to ask the cloud worker for");
 
-            var artifactUrl = BuildArtifactUrl(endpoint, itemId, width, height, fps, quality, artifact);
+            // status.json is the only endpoint this client talks to. It answers the same JSON
+            // shape whether the result is cached, running or absent, so there is no redirect to
+            // follow and no artifact path to probe: "done" alone means the bytes exist.
+            var statusUrl = BuildStatusUrl(endpoint, itemId, width, height, fps, quality);
             try
             {
-                say("Requesting cloud " + artifact + " for workshop item " + itemId + "...");
+                say("Checking the cloud cache for workshop item " + itemId + "...");
                 HttpResponseMessage first;
                 try
                 {
-                    first = await GetAsync(artifactUrl, token, ct);
+                    first = await GetAsync(statusUrl, token, ct);
                 }
                 catch (Exception e) when (!(e is OperationCanceledException))
                 {
                     return Fail("the cloud endpoint could not be reached (" + e.Message + ")");
                 }
 
-                string statusUrl;
                 using (first)
                 {
-                    // Already encoded: the edge function redirects to the finished file, which
-                    // means this path downloads the whole artifact too. It used to read it
-                    // silently, so a cached 55 MB result showed no movement at all.
-                    if (first.StatusCode == HttpStatusCode.OK)
-                    {
-                        say("Cloud worker already had this result; downloading...");
-                        return new CloudResult { Bytes = await ReadWithProgressAsync(first, say, ct) };
-                    }
-
                     var body = await first.Content.ReadAsStringAsync();
-                    if (first.StatusCode != HttpStatusCode.Accepted)
+                    if (first.StatusCode == HttpStatusCode.Unauthorized || first.StatusCode == HttpStatusCode.Forbidden)
+                        return Fail(DescribeRejection(first.StatusCode, body));
+                    // 404 means the deployment predates this contract; anything else non-2xx is a
+                    // real rejection worth naming.
+                    if (!first.IsSuccessStatusCode && first.StatusCode != HttpStatusCode.NotFound)
                         return Fail(DescribeRejection(first.StatusCode, body));
 
-                    try { statusUrl = JObject.Parse(body)["statusUrl"]?.ToString(); }
-                    catch { statusUrl = null; }
-                    if (string.IsNullOrWhiteSpace(statusUrl))
-                        return Fail("the cloud endpoint accepted the job but returned no status url; " +
-                                    "the deployed function does not match this client. Body: " + Snip(body));
+                    // The first answer may already be the finished state (cache hit) or a queued
+                    // job (started by this request or by another one). Both are handled by the
+                    // same loop below, so there is no separate cached path to keep in sync.
+                    if (first.IsSuccessStatusCode)
+                    {
+                        var pending = ParseStatus(body);
+                        if (pending != null && pending.ResultUrl != null && pending.State == "done")
+                        {
+                            say("Cloud worker already had this result; downloading...");
+                            return new CloudResult { Bytes = await DownloadAsync(pending.ResultUrl, endpoint, token, say, ct) };
+                        }
+                    }
                 }
 
                 say("Waiting for the cloud worker...");
@@ -179,9 +183,10 @@ namespace Lively.Common.Helpers.WallpaperEngine
                                         (string.IsNullOrWhiteSpace(state.Error) ? state.Describe() : state.Error));
                         if (state.State == "done")
                         {
-                            // The finished status names the artifact; falling back to the
-                            // artifact path keeps older deployments working.
-                            resultUrl = string.IsNullOrWhiteSpace(state.ResultUrl) ? artifactUrl : state.ResultUrl;
+                            if (string.IsNullOrWhiteSpace(state.ResultUrl))
+                                return Fail("the worker reported done but named no result; " +
+                                            "the deployed function does not match this client");
+                            resultUrl = state.ResultUrl;
                             done = true;
                             break;
                         }
@@ -214,18 +219,8 @@ namespace Lively.Common.Helpers.WallpaperEngine
                 if (!done)
                     return Fail("the cloud job did not finish within 30 minutes; last state was \"" + lastLine + "\"");
 
-                // The result URL points at the CDN, which serves the object itself: sending the
-                // token there would leak it to a host that has no use for it, and the CDN
-                // authenticates to OSS on its own.
-                var onCdn = resultUrl != null && !resultUrl.StartsWith(endpoint.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
-                say("Downloading the transcoded file...");
-                using var result = onCdn
-                    ? await GetAsync(resultUrl, null, ct)
-                    : await GetAsync(resultUrl ?? artifactUrl, token, ct);
-                if (result.StatusCode != HttpStatusCode.OK)
-                    return Fail("the worker reported done but its result could not be downloaded " +
-                                "(" + (int)result.StatusCode + ")");
-                return new CloudResult { Bytes = await ReadWithProgressAsync(result, say, ct) };
+                say("Downloading the cloud result...");
+                return new CloudResult { Bytes = await DownloadAsync(resultUrl, endpoint, token, say, ct) };
             }
             catch (OperationCanceledException)
             {
@@ -240,6 +235,30 @@ namespace Lively.Common.Helpers.WallpaperEngine
         private static CloudResult Fail(string error)
         {
             return new CloudResult { Error = error };
+        }
+
+        /// <summary>
+        /// Downloads the artifact. The URL belongs to the CDN rather than the job API, so the
+        /// token is only attached when the URL is on the endpoint itself — sending it to the CDN
+        /// would hand the secret to a host that authenticates to OSS on its own.
+        /// </summary>
+        private static async Task<byte[]> DownloadAsync(string url, string endpoint, string token,
+            Action<string> say, CancellationToken ct)
+        {
+            var onEndpoint = url.StartsWith(endpoint.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase);
+            using var response = await GetAsync(url, onEndpoint ? token : null, ct);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+                throw new IOException("the result is missing at " + url);
+            if (response.StatusCode != HttpStatusCode.OK)
+                throw new IOException("result download failed (" + (int)response.StatusCode + ")");
+            return await ReadWithProgressAsync(response, say, ct);
+        }
+
+        /// <summary>Status endpoint for one item/preset pair; the only URL this client needs.</summary>
+        public static string BuildStatusUrl(string endpoint, string itemId,
+            int width, int height, int fps, int quality)
+        {
+            return BuildArtifactUrl(endpoint, itemId, width, height, fps, quality, "status.json");
         }
 
         /// <summary>
@@ -382,16 +401,10 @@ namespace Lively.Common.Helpers.WallpaperEngine
             }
         }
 
-        private static async Task<CloudStatus> ReadStatusAsync(string url, string token, CancellationToken ct)
+        private static CloudStatus ParseStatus(string body)
         {
             try
             {
-                using var request = new HttpRequestMessage(HttpMethod.Get, url);
-                request.Headers.Add("X-Token", token);
-                using var response = await http.SendAsync(request, ct);
-                if (!response.IsSuccessStatusCode)
-                    return null;
-                var body = await response.Content.ReadAsStringAsync();
                 var json = JObject.Parse(body);
                 return new CloudStatus
                 {
@@ -402,6 +415,23 @@ namespace Lively.Common.Helpers.WallpaperEngine
                     Error = json["error"]?.ToString(),
                     ResultUrl = json["resultUrl"]?.ToString(),
                 };
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static async Task<CloudStatus> ReadStatusAsync(string url, string token, CancellationToken ct)
+        {
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                request.Headers.Add("X-Token", token);
+                using var response = await http.SendAsync(request, ct);
+                if (!response.IsSuccessStatusCode)
+                    return null;
+                return ParseStatus(await response.Content.ReadAsStringAsync());
             }
             catch
             {
